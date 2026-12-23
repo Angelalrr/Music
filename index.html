@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="es" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta name="theme-color" content="#1f1f1f" />
+    <title>Music</title>
+    <meta
+      name="description"
+      content="Reproductor web de música de estudio estilo Apple Music con catálogo real, letras sincronizadas, cola inteligente y diseño Liquid Glass."
+    />
+    <meta property="og:title" content="Music" />
+    <meta
+      property="og:description"
+      content="Reproductor web de música de estudio estilo Apple Music con catálogo real, letras sincronizadas, cola inteligente y diseño Liquid Glass."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('apple-music-web-store-v1');
+          var theme = 'dark';
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (parsed && parsed.state && (parsed.state.theme === 'light' || parsed.state.theme === 'dark')) {
+              theme = parsed.state.theme;
+            }
+          }
+          var root = document.documentElement;
+          root.dataset.theme = theme;
+          root.style.colorScheme = theme;
+          if (theme === 'dark') {
+            root.classList.add('dark');
+            root.style.backgroundColor = '#1f1f1f';
+          } else {
+            root.classList.remove('dark');
+            root.style.backgroundColor = '#ffffff';
+          }
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', theme === 'dark' ? '#1f1f1f' : '#ffffff');
+        } catch (e) {
+          document.documentElement.dataset.theme = 'dark';
+          document.documentElement.style.colorScheme = 'dark';
+        }
+      })();
+    </script>
+    <script>
+      window.__onGCastApiAvailable = function (isAvailable) {
+        window.__musicCastAvailable = Boolean(isAvailable);
+        try {
+          window.dispatchEvent(
+            new CustomEvent('music:cast-ready', { detail: { available: Boolean(isAvailable) } })
+          );
+        } catch (e) {
+          // Silent fallback for older TV browsers
+        }
+      };
+    </script>
+    <script
+      src="https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1"
+      async
+      onerror="window.__musicCastAvailable = false;"
+    ></script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

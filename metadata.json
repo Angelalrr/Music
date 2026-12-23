@@ -1,0 +1,6 @@
+{
+  "name": "Music",
+  "description": "Reproductor web de música de estudio estilo Apple Music con catálogo real, letras sincronizadas, cola inteligente y diseño Liquid Glass.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
