@@ -34,6 +34,7 @@ export function FluidMeshBackground({
         ]
   );
   const currentRef = useRef<Rgb[]>(targetRef.current.map((c) => [...c] as Rgb));
+  const phaseRef = useRef<number>(Math.random() * 100);
   const playingRef = useRef(isPlaying);
 
   useEffect(() => {
@@ -44,7 +45,10 @@ export function FluidMeshBackground({
     if (palette.length === 0) return;
     targetRef.current = [0, 1, 2, 3].map((i) => {
       const c = palette[i % palette.length];
-      return [c[0], c[1], c[2]];
+      // soft saturation boost for dull covers
+      const gray = (c[0] + c[1] + c[2]) / 3;
+      const boost = (v: number) => Math.round(gray + (v - gray) * 1.28);
+      return [boost(c[0]), boost(c[1]), boost(c[2])] as Rgb;
     });
   }, [palette]);
 
@@ -54,34 +58,11 @@ export function FluidMeshBackground({
     const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) return;
 
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    const mobileQuery =
-      typeof window !== 'undefined' ? window.matchMedia('(max-width: 767px)') : null;
-    let isMobile = mobileQuery?.matches ?? false;
-    const handleMediaChange = (e: MediaQueryListEvent) => {
-      isMobile = e.matches;
-    };
-    if (mobileQuery) {
-      mobileQuery.addEventListener('change', handleMediaChange);
-    }
-
     let rafId = 0;
-    let frameCount = 0;
-    let phase = Math.random() * 100;
     let lastTs = performance.now();
 
     const drawFrame = (ts: number) => {
-      frameCount += 1;
-      // On mobile (<768px), draw every 2nd frame (~30fps) to keep lyrics scrolling silky smooth
-      if (isMobile && frameCount % 2 === 1) {
-        rafId = requestAnimationFrame(drawFrame);
-        return;
-      }
-
-      const dt = Math.min(0.08, Math.max(0.001, (ts - lastTs) / 1000));
+      const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
       lastTs = ts;
 
       const colorMix = 1 - Math.exp(-dt * 2.2);
@@ -93,9 +74,9 @@ export function FluidMeshBackground({
         cur[i][2] = lerp(cur[i][2], tgt[i][2], colorMix);
       }
 
-      if (!prefersReduced) {
-        phase += dt * (playingRef.current ? 0.36 : 0.12);
-      }
+      const speed = playingRef.current ? 0.62 : 0.34;
+      phaseRef.current += dt * speed;
+      const phase = phaseRef.current;
 
       const w = canvas.width;
       const h = canvas.height;
@@ -109,30 +90,30 @@ export function FluidMeshBackground({
 
       const blobs: Array<{ x: number; y: number; r: number; c: Rgb; a: number }> = [
         {
-          x: w * (0.20 + 0.18 * Math.sin(phase * 0.85)),
-          y: h * (0.22 + 0.18 * Math.cos(phase * 0.62)),
-          r: w * 0.72,
+          x: w * (0.5 + 0.30 * Math.sin(phase * 0.85)),
+          y: h * (0.5 + 0.30 * Math.cos(phase * 0.62)),
+          r: w * (0.62 + 0.18 * Math.sin(phase * 0.41)),
           c: cur[0],
           a: 0.94,
         },
         {
-          x: w * (0.82 + 0.16 * Math.cos(phase * 0.74 + 1.1)),
-          y: h * (0.24 + 0.18 * Math.sin(phase * 0.58 + 0.6)),
-          r: w * 0.68,
+          x: w * (0.5 + 0.32 * Math.cos(phase * 0.74 + 1.1)),
+          y: h * (0.5 + 0.30 * Math.sin(phase * 0.58 + 0.6)),
+          r: w * (0.60 + 0.18 * Math.cos(phase * 0.53)),
           c: cur[1],
           a: 0.90,
         },
         {
-          x: w * (0.24 + 0.18 * Math.sin(phase * 0.54 + 2.4)),
-          y: h * (0.80 + 0.16 * Math.cos(phase * 0.68 + 1.7)),
-          r: w * 0.70,
+          x: w * (0.5 + 0.30 * Math.sin(phase * 0.54 + 2.4)),
+          y: h * (0.5 + 0.28 * Math.cos(phase * 0.68 + 1.7)),
+          r: w * (0.61 + 0.18 * Math.sin(phase * 0.61)),
           c: cur[2],
           a: 0.88,
         },
         {
-          x: w * (0.78 + 0.16 * Math.cos(phase * 0.66 + 3.2)),
-          y: h * (0.78 + 0.17 * Math.sin(phase * 0.49 + 2.8)),
-          r: w * 0.66,
+          x: w * (0.5 + 0.28 * Math.cos(phase * 0.66 + 3.2)),
+          y: h * (0.5 + 0.32 * Math.sin(phase * 0.49 + 2.8)),
+          r: w * (0.58 + 0.18 * Math.cos(phase * 0.47)),
           c: cur[3],
           a: 0.86,
         },
@@ -158,9 +139,6 @@ export function FluidMeshBackground({
     rafId = requestAnimationFrame(drawFrame);
     return () => {
       cancelAnimationFrame(rafId);
-      if (mobileQuery) {
-        mobileQuery.removeEventListener('change', handleMediaChange);
-      }
     };
   }, []);
 
@@ -172,8 +150,8 @@ export function FluidMeshBackground({
     <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden bg-[#16181c]">
       <canvas
         ref={canvasRef}
-        width={128}
-        height={128}
+        width={160}
+        height={160}
         className="block h-full w-full"
       />
       <div

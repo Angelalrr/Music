@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronRight, Clock, Music2, Plus, Sparkles } from 'lucide-react';
+import { ChevronRight, Clock, Music2, Plus, Sparkles, Upload } from 'lucide-react';
 import { useMusicStore } from '../store/useMusicStore';
 import { collectPlaylistArtists, resolveCollectionRoute } from '../utils/musicHelpers';
 import { haptic } from '../utils/haptics';
@@ -7,6 +7,7 @@ import { PlaylistCover } from '../components/PlaylistCover';
 import { CompactTrackRow, MediaCard } from '../components/TrackItems';
 import { Artwork } from '../components/Artwork';
 import { useNavigateToArtistCredit } from '../components/ArtistLinks';
+import { captureTileOrigin } from '../utils/tileTransition';
 import { GlassButton, GlassCard } from '../components/liquid-glass';
 
 type LibraryFilter = 'all' | 'playlists' | 'albums' | 'artists' | 'recents';
@@ -74,22 +75,34 @@ export function LibraryPage() {
                 Playlist IA
               </GlassButton>
             )}
-            {userPlaylists.length > 0 && (
-              <GlassButton
-                type="button"
-                material="clear"
-                size="sm"
-                icon={<Plus className="h-3.5 w-3.5 text-[var(--am-accent)]" strokeWidth={2.4} />}
-                iconPosition="start"
-                onClick={() => {
-                  haptic(8);
-                  openModal({ type: 'create-playlist' });
-                }}
-                className="h-8 rounded-full px-3.5 text-[12.5px] font-semibold text-[var(--am-accent)]"
-              >
-                Nueva playlist
-              </GlassButton>
-            )}
+            <GlassButton
+              type="button"
+              material="clear"
+              size="sm"
+              icon={<Plus className="h-3.5 w-3.5 text-[var(--am-accent)]" strokeWidth={2.4} />}
+              iconPosition="start"
+              onClick={() => {
+                haptic(8);
+                openModal({ type: 'create-playlist' });
+              }}
+              className="h-8 rounded-full px-3.5 text-[12.5px] font-semibold text-[var(--am-accent)]"
+            >
+              Nueva playlist
+            </GlassButton>
+            <GlassButton
+              type="button"
+              material="clear"
+              size="sm"
+              icon={<Upload className="h-3.5 w-3.5 text-[var(--am-accent)]" strokeWidth={2.4} />}
+              iconPosition="start"
+              onClick={() => {
+                haptic(8);
+                openModal({ type: 'import-playlist' });
+              }}
+              className="h-8 rounded-full px-3.5 text-[12.5px] font-semibold text-[var(--am-accent)]"
+            >
+              Importar playlist
+            </GlassButton>
           </div>
         </div>
 
@@ -124,8 +137,11 @@ export function LibraryPage() {
         <section>
           <button
             type="button"
-            onClick={() => navigate({ name: 'favorites' })}
-            className="group flex w-full items-center gap-4 rounded-2xl border border-black/8 bg-[var(--am-surface)] p-3 text-left transition-all duration-150 hover:bg-[var(--am-surface-hover)] active:scale-[0.99] dark:border-white/[0.08] sm:max-w-[440px]"
+            onClick={(e) => {
+              captureTileOrigin(e.currentTarget);
+              navigate({ name: 'favorites' });
+            }}
+            className="group ex-rim flex w-full items-center gap-4 rounded-[18px] border border-[var(--ex-border)] bg-[var(--am-surface)] p-3 text-left transition-colors duration-150 hover:bg-[var(--am-surface-hover)] active:scale-[0.99] sm:max-w-[440px]"
           >
             <PlaylistCover
               tracks={favorites}
@@ -197,7 +213,10 @@ export function LibraryPage() {
                 <button
                   key={pl.id}
                   type="button"
-                  onClick={() => navigate({ name: 'user-playlist', id: pl.id })}
+                  onClick={(e) => {
+                    captureTileOrigin(e.currentTarget);
+                    navigate({ name: 'user-playlist', id: pl.id });
+                  }}
                   className="group min-w-0 text-left"
                 >
                   <PlaylistCover

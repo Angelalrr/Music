@@ -25,6 +25,7 @@ import {
   reorderQueueState,
   resolvePlaybackOrigin,
 } from '../utils/queueHelpers';
+import { shuffleNoRepeat, markTrackPlayed } from '../utils/shuffleEngine';
 import { api } from '../utils/api';
 import { syncPlaybackClock } from '../utils/playbackClock';
 import { getCachedPlayableVideoId, playerController } from '../utils/playerController';
@@ -54,7 +55,8 @@ export type ActiveModal =
   | { type: 'add-to-playlist'; track: Track }
   | { type: 'ai-playlist' }
   | { type: 'settings' }
-  | { type: 'share-lyrics'; lines: string[]; track: Track; palette: Array<[number, number, number]> };
+  | { type: 'share-lyrics'; lines: string[]; track: Track; palette: Array<[number, number, number]> }
+  | { type: 'import-playlist' };
 
 interface MusicStoreState {
   // Persisted library & preferences
@@ -68,6 +70,8 @@ interface MusicStoreState {
   prevVolume: number;
   isMuted: boolean;
   shuffle: boolean;
+  shuffleMode: 'off' | 'shuffle' | 'smart';
+  smartDislikedIds: string[];
   repeat: RepeatMode;
   theme: ThemeMode;
   lyricsOffsetSec: number;
@@ -136,6 +140,7 @@ interface MusicStoreState {
   playQueueAt: (index: number) => void;
   playNextInQueue: (track: Track) => void;
   removeFromQueue: (index: number) => void;
+  clearQueue: () => void;
   reorderQueue: (newQueue: Track[]) => void;
   togglePlayPause: () => void;
   setPlaying: (playing: boolean) => void;
@@ -146,6 +151,9 @@ interface MusicStoreState {
   skipNext: () => void;
   skipPrev: () => void;
   toggleShuffle: () => void;
+  cycleShuffleMode: () => void;
+  setShuffleMode: (mode: 'off' | 'shuffle' | 'smart') => void;
+  dislikeSmartRec: (videoId: string) => void;
   cycleRepeat: () => void;
   toggleAutoPlay: () => void;
   toggleFadeEnabled: () => void;
@@ -274,6 +282,8 @@ export const useMusicStore = create<MusicStoreState>()(
       prevVolume: 80,
       isMuted: false,
       shuffle: false,
+      shuffleMode: 'off',
+      smartDislikedIds: [],
       repeat: 'off',
       theme: 'dark',
       lyricsOffsetSec: 0,
@@ -427,23 +437,39 @@ export const useMusicStore = create<MusicStoreState>()(
           activeTrack = baseQueue[idx];
         }
 
-        const finalQueue = get().shuffle ? shufflePreserveCurrent(baseQueue, idx) : baseQueue;
-        const finalIndex = get().shuffle ? 0 : idx;
+        // Purge inherited smart_shuffle tracks when not in smart mode
+        let cleanedBase = baseQueue;
+        if (get().shuffleMode !== 'smart') {
+          cleanedBase = baseQueue.filter((t) => t.queueSource !== 'smart_shuffle' && !t.isSmartRec);
+          if (cleanedBase.length === 0) cleanedBase = baseQueue;
+          // recompute idx
+        }
+        const idx2 = cleanedBase.findIndex((t) => trackIdentity(t) === trackIdentity(track));
+        const activeTrack2 = idx2 >= 0 ? cleanedBase[idx2] : activeTrack;
+        const baseQueue2 = cleanedBase.length > 0 ? cleanedBase : baseQueue;
+        const contextId = `${origin}:${baseQueue2.length}:${(baseQueue2[0] ?? activeTrack2)?.videoId ?? 'x'}`;
+        const finalQueue =
+          get().shuffle && get().shuffleMode !== 'smart'
+            ? shuffleNoRepeat(baseQueue2, contextId, { preserveCurrentIndex: idx2 >= 0 ? idx2 : 0, recentlyPlayedIds: get().playedHistoryIds })
+            : get().shuffle
+              ? baseQueue2
+              : baseQueue2;
+        const finalIndex = get().shuffle ? 0 : (idx2 >= 0 ? idx2 : 0);
 
         const nextRecent = [
-          { ...activeTrack, queueUid: undefined },
-          ...get().recentTracks.filter((t) => trackIdentity(t) !== trackIdentity(activeTrack)),
+          { ...activeTrack2, queueUid: undefined },
+          ...get().recentTracks.filter((t) => trackIdentity(t) !== trackIdentity(activeTrack2)),
         ].slice(0, 40);
 
-        const nextHistoryIds = activeTrack.videoId
-          ? [...get().playedHistoryIds.filter((x) => x !== activeTrack.videoId), activeTrack.videoId].slice(-25)
+        const nextHistoryIds = activeTrack2.videoId
+          ? [...get().playedHistoryIds.filter((x) => x !== activeTrack2.videoId), activeTrack2.videoId].slice(-25)
           : get().playedHistoryIds;
 
         set({
           queue: finalQueue,
-          originalQueue: baseQueue,
+          originalQueue: baseQueue2,
           currentIndex: finalIndex,
-          currentTrack: activeTrack,
+          currentTrack: activeTrack2,
           playbackOrigin: origin,
           autoPlay: allowRadio,
           activeVideoId: immediateId || null,
@@ -453,7 +479,7 @@ export const useMusicStore = create<MusicStoreState>()(
           isPlaying: true,
           isBuffering: true,
           currentTime: 0,
-          duration: activeTrack.duration || 0,
+          duration: activeTrack2.duration || 0,
           lyricShareMode: false,
           selectedLyricIndices: [],
         });
@@ -705,6 +731,22 @@ export const useMusicStore = create<MusicStoreState>()(
         }
       },
 
+      clearQueue: () => {
+        const { queue, currentTrack } = get();
+        if (queue.length === 0) return;
+        // Keep only the currently playing track so playback is never interrupted
+        const keep = currentTrack
+          ? queue.find((t) => t.videoId === currentTrack.videoId) ?? attachQueueUid(currentTrack, true)
+          : attachQueueUid(queue[0], true);
+        const nextQ = [keep];
+        set({ queue: nextQ, originalQueue: nextQ, currentIndex: 0 });
+        const tv = useTvStore.getState();
+        if (tv.status === 'connected') {
+          tv.sendCommand({ type: 'CMD_SET_QUEUE', queue: nextQ, index: 0 });
+        }
+        get().showToast({ message: 'Cola vaciada' });
+      },
+
       reorderQueue: (newQueue) => {
         const { currentTrack, currentIndex } = get();
         const result = reorderQueueState(newQueue, currentTrack, currentIndex);
@@ -830,7 +872,59 @@ export const useMusicStore = create<MusicStoreState>()(
             set({ isPlaying: false });
           }
         } else {
-          // Strict Playlist / Album / Mix boundary: stop cleanly at end
+          // End of Playlist / Album: fetch related studio songs (anti-repeat) and continue
+          const { playbackOrigin, queue } = get();
+          if (playbackOrigin === 'playlist' || playbackOrigin === 'album') {
+            const snap = useTasteProfile.getState().buildSnapshot({ recentSearches: [], favorites: [] });
+            const contextArtistsMap = new Map<string, number>();
+            for (const t of queue) {
+              const names = t.artists && t.artists.length ? t.artists.map((a) => a.name) : [t.artist];
+              for (const n of names) contextArtistsMap.set(n, (contextArtistsMap.get(n) ?? 0) + 1);
+            }
+            const contextArtists = [...contextArtistsMap.entries()]
+              .sort((a, b) => b[1] - a[1])
+              .slice(0, 6)
+              .map((entry) => ({ name: entry[0] }));
+            const exclude = [
+              ...queue.map((t) => t.videoId),
+              ...get().playedHistoryIds.slice(-50),
+              ...getSkippedIdSet(),
+              ...get().smartDislikedIds,
+            ];
+            api
+              .smartRecommendations({
+                contextType: playbackOrigin === 'album' ? 'album' : 'playlist',
+                contextTitle: '',
+                contextArtists: contextArtists,
+                contextTrackIds: queue.map((t) => t.videoId),
+                userTopArtists: snap.topArtists.map((a) => ({ name: a.name, browseId: a.browseId })),
+                userTopTrackIds: snap.topTracksAll.map((t) => t.videoId),
+                favoriteIds: get().favorites.map((f) => f.videoId),
+                preferredGenres: snap.preferredGenres,
+                country: snap.country,
+                excludeIds: exclude,
+                limit: 12,
+              })
+              .then((res) => {
+                const fresh = ensureQueueUids((res.tracks || []).map((t: any) => ({ ...t, queueSource: 'auto_continue' }))).slice(0, 15);
+                if (fresh.length > 0) {
+                  const nextIdx = get().queue.length;
+                  set((s) => ({
+                    queue: [...s.queue, ...fresh],
+                    originalQueue: [...s.originalQueue, ...fresh],
+                  }));
+                  get().playQueueAt(nextIdx);
+                } else {
+                  playerController.pause();
+                  set({ isPlaying: false });
+                }
+              })
+              .catch(() => {
+                playerController.pause();
+                set({ isPlaying: false });
+              });
+            return;
+          }
           playerController.pause();
           set({ isPlaying: false });
         }
@@ -878,20 +972,110 @@ export const useMusicStore = create<MusicStoreState>()(
       },
 
       toggleShuffle: () => {
-        const { shuffle, queue, originalQueue, currentIndex, currentTrack } = get();
+        const { shuffleMode } = get();
+        const next = shuffleMode === 'off' ? 'shuffle' : 'off';
+        get().setShuffleMode(next);
+      },
+
+      setShuffleMode: async (mode) => {
+        const { queue, originalQueue, currentIndex, currentTrack, playbackOrigin } = get();
         const tv = useTvStore.getState();
         if (tv.status === 'connected') {
-          tv.sendCommand({ type: 'CMD_SET_SHUFFLE', value: !shuffle });
-          set({ shuffle: !shuffle });
+          tv.sendCommand({ type: 'CMD_SET_SHUFFLE', value: mode !== 'off' });
+          set({ shuffle: mode !== 'off', shuffleMode: mode });
           return;
         }
-        if (!shuffle) {
-          const shuffled = shufflePreserveCurrent(queue, currentIndex);
-          set({ shuffle: true, queue: shuffled, currentIndex: shuffled.length > 0 ? 0 : -1 });
-        } else {
-          const restored = originalQueue.length > 0 ? originalQueue : queue;
+        if (mode === 'off') {
+          get().showToast({ message: 'Aleatorio desactivado' });
+          const restored = originalQueue.length > 0 ? originalQueue.filter((t) => t.queueSource !== 'smart_shuffle' && !t.isSmartRec) : queue.filter((t) => t.queueSource !== 'smart_shuffle' && !t.isSmartRec);
           const idx = findIndexByQueueUid(restored, currentTrack, 0);
-          set({ shuffle: false, queue: restored, currentIndex: idx >= 0 ? idx : 0 });
+          set({ shuffle: false, shuffleMode: 'off', queue: restored, currentIndex: idx >= 0 ? idx : 0 });
+          return;
+        }
+        if (mode === 'shuffle') {
+          get().showToast({ message: 'Aleatorio activado (pocas repeticiones)' });
+          const base = queue.filter((t) => t.queueSource !== 'smart_shuffle' && !t.isSmartRec);
+          const contextId = `shuffle:${base.length}:${base[0]?.videoId ?? 'x'}`;
+          const shuffled = shuffleNoRepeat(base.length ? base : queue, contextId, { preserveCurrentIndex: currentIndex, recentlyPlayedIds: get().playedHistoryIds });
+          set({ shuffle: true, shuffleMode: 'shuffle', queue: shuffled, currentIndex: shuffled.length > 0 ? 0 : -1, originalQueue: base.length ? base : originalQueue });
+          return;
+        }
+        // smart mode
+        get().showToast({ message: 'Smart Shuffle ✨ activado (añadiendo canciones recomendadas)' });
+        set({ shuffle: true, shuffleMode: 'smart' });
+        // Guard: only insert smart recs if mode is smart
+        if (get().shuffleMode !== 'smart' && mode !== 'smart') {
+          // no-op guard
+        }
+        const base = queue.filter((t) => t.queueSource !== 'smart_shuffle' && !t.isSmartRec);
+        const origin = playbackOrigin;
+        const contextArtistsMap = new Map<string, number>();
+        for (const t of base) {
+          const names = t.artists?.length ? t.artists.map((a) => a.name) : [t.artist];
+          for (const n of names) contextArtistsMap.set(n, (contextArtistsMap.get(n) ?? 0) + 1);
+        }
+        const contextArtists = [...contextArtistsMap.entries()]
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 6)
+          .map(([name]) => ({ name }));
+        const snap = useTasteProfile.getState().buildSnapshot({ recentSearches: [], favorites: [] });
+        const exclude = [
+          ...base.map((t) => t.videoId),
+          ...get().playedHistoryIds.slice(-50),
+          ...get().smartDislikedIds,
+        ];
+        try {
+          const r = await api.smartRecommendations({
+            contextType: origin === 'album' ? 'album' : 'playlist',
+            contextTitle: '',
+            contextArtists,
+            contextTrackIds: base.map((t) => t.videoId),
+            userTopArtists: snap.topArtists.map((a) => ({ name: a.name, browseId: a.browseId })),
+            userTopTrackIds: snap.topTracksAll.map((t) => t.videoId),
+            favoriteIds: get().favorites.map((f) => f.videoId),
+            preferredGenres: snap.preferredGenres,
+            country: snap.country,
+            excludeIds: exclude,
+            limit: Math.max(6, Math.ceil(base.length / 3)),
+          });
+          const recs = (r.tracks || []).map((t) => ({ ...t, isSmartRec: true, queueSource: 'smart_shuffle' as const }));
+          // interleave: 1 rec per 3 own
+          const out: Track[] = [];
+          let ri = 0;
+          const ratio = base.length > 15 ? 3 : 2;
+          for (let i = 0; i < base.length; i++) {
+            out.push(base[i]);
+            if ((i + 1) % ratio === 0 && ri < recs.length) {
+              out.push(recs[ri++]);
+            }
+          }
+          while (ri < recs.length) out.push(recs[ri++]);
+          const shuffled = shufflePreserveCurrent(out, 0);
+          set({ queue: shuffled, currentIndex: shuffled.length > 0 ? 0 : -1, originalQueue: base });
+        } catch (e) {
+          console.error('smart shuffle failed', e);
+          const shuffled = shufflePreserveCurrent(base, 0);
+          set({ queue: shuffled, currentIndex: shuffled.length > 0 ? 0 : -1, originalQueue: base });
+        }
+      },
+
+      cycleShuffleMode: () => {
+        const { shuffleMode } = get();
+        const next = shuffleMode === 'off' ? 'shuffle' : shuffleMode === 'shuffle' ? 'smart' : 'off';
+        get().setShuffleMode(next);
+      },
+
+      dislikeSmartRec: (videoId) => {
+        set((s) => ({ smartDislikedIds: [...s.smartDislikedIds, videoId] }));
+        // remove from queue
+        const { queue, currentIndex, currentTrack } = get();
+        const idx = queue.findIndex((t) => t.videoId === videoId);
+        if (idx >= 0) {
+          const newQ = queue.filter((_, i) => i !== idx);
+          let newIdx = currentIndex;
+          if (idx < currentIndex) newIdx = Math.max(0, currentIndex - 1);
+          else if (idx === currentIndex) newIdx = Math.min(newIdx, newQ.length - 1);
+          set({ queue: newQ, currentIndex: newIdx });
         }
       },
 
@@ -1358,6 +1542,10 @@ export const useMusicStore = create<MusicStoreState>()(
       onRehydrateStorage: () => (state) => {
         if (state?.theme) {
           applyThemeClass(state.theme);
+        }
+        // Never restore Smart Shuffle activated by accident across sessions
+        if (state) {
+          state.shuffleMode = 'off';
         }
       },
     }

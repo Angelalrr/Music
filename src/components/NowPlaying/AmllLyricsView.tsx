@@ -67,6 +67,7 @@ interface AmllLyricsViewProps {
   lyricsOffsetSec?: number;
   compact?: boolean;
   tvMode?: boolean;
+  variant?: 'default' | 'fullbleed';
   showTranslations?: boolean;
   alternatives?: LyricAlternative[];
   sweepPending?: boolean;
@@ -120,12 +121,26 @@ function getLineVisuals(
   isIntroPreview: boolean,
   clearFocus: boolean,
   compact: boolean,
-  isWordModeLine: boolean
+  isWordModeLine: boolean,
+  fullbleed = false
 ): { blur: number; opacity: number } {
   if (clearFocus) return { blur: 0, opacity: isFocused ? 1 : 0.78 };
-  if (isFocused) return { blur: 0, opacity: isIntroPreview ? 0.92 : 1 };
+  // Line 0 during intro dots stays sharpest and most legible (never dimmer than line 1)
+  if (isFocused) return { blur: 0, opacity: 1 };
   const absDist = Math.abs(distSigned);
+  if (fullbleed) {
+    if (absDist === 1) return { blur: compact ? 0.6 : 0.8, opacity: 0.58 };
+    if (absDist === 2) return { blur: compact ? 1.2 : 1.8, opacity: 0.4 };
+    if (absDist === 3) return { blur: compact ? 2.0 : 3.0, opacity: 0.24 };
+    return { blur: compact ? 2.0 : 3.0, opacity: 0.16 };
+  }
   if (absDist > 3) return { blur: 0, opacity: 0.22 };
+  // During intro dots, keep future lines softly recessed so line 0 leads clearly
+  if (isIntroPreview) {
+    if (absDist === 1) return { blur: compact ? 0.6 : 0.9, opacity: 0.56 };
+    if (absDist === 2) return { blur: compact ? 1.3 : 1.8, opacity: 0.38 };
+    return { blur: compact ? 2.0 : 2.8, opacity: 0.24 };
+  }
   // For word-mode future lines, keep container opacity slightly higher so rgba(255,255,255,0.34) stays legible
   const isFutureWord = isWordModeLine && distSigned > 0;
   if (absDist === 1) {
@@ -141,14 +156,15 @@ function applyWordStyle(
   el: HTMLSpanElement,
   nowMs: number,
   startMs: number,
-  endMs: number
+  endMs: number,
+  baseAlpha = 0.34
 ): 0 | 1 | 2 {
   const res = getWordVisualState(nowMs, startMs, endMs);
   if (res.state === 0) {
     el.style.backgroundImage = 'none';
     el.style.backgroundClip = '';
     el.style.webkitBackgroundClip = '';
-    el.style.color = 'rgba(255, 255, 255, 0.34)';
+    el.style.color = `rgba(255, 255, 255, ${baseAlpha})`;
     el.style.transform = 'translate3d(0, 0, 0)';
     return 0;
   }
@@ -166,18 +182,18 @@ function applyWordStyle(
   el.style.backgroundImage =
     'linear-gradient(90deg, rgba(255,255,255,1) ' +
     res.solidEnd.toFixed(1) +
-    '%, rgba(255,255,255,0.34) ' +
+    `%, rgba(255,255,255,${baseAlpha}) ` +
     res.fadeEnd.toFixed(1) +
     '%)';
   el.style.transform = 'translate3d(0, ' + res.liftPx.toFixed(2) + 'px, 0)';
   return 1;
 }
 
-function applyForcedWordState(el: HTMLSpanElement, forcedState: 0 | 2): void {
+function applyForcedWordState(el: HTMLSpanElement, forcedState: 0 | 2, baseAlpha = 0.34): void {
   el.style.backgroundImage = 'none';
   el.style.backgroundClip = '';
   el.style.webkitBackgroundClip = '';
-  el.style.color = forcedState === 2 ? 'rgba(255, 255, 255, 1)' : 'rgba(255, 255, 255, 0.34)';
+  el.style.color = forcedState === 2 ? 'rgba(255, 255, 255, 1)' : `rgba(255, 255, 255, ${baseAlpha})`;
   el.style.transform = 'translate3d(0, 0, 0)';
 }
 
@@ -261,6 +277,7 @@ export function AmllLyricsView({
   lyricsOffsetSec = 0,
   compact = false,
   tvMode = false,
+  variant = 'default',
   showTranslations = false,
   alternatives = [],
   sweepPending = false,
@@ -299,6 +316,7 @@ export function AmllLyricsView({
 
   const isWordMode = lyrics.mode === 'word';
   const isTimed = isWordMode || lyrics.mode === 'line';
+  const isFullBleed = variant === 'fullbleed';
   const hasDuet = useMemo(() => lyrics.lines.some((l) => l.agent === 'v2'), [lyrics.lines]);
 
   const offsetMsRef = useRef(lyricsOffsetSec * 1000);
@@ -455,7 +473,7 @@ export function AmllLyricsView({
     if (!lineEl) return;
     const cRect = container.getBoundingClientRect();
     const lRect = lineEl.getBoundingClientRect();
-    const anchor = window.innerWidth < 768 ? 0.34 : 0.38;
+    const anchor = window.innerWidth < 768 ? 0.34 : isFullBleed ? 0.24 : 0.38;
     const targetTop =
       container.scrollTop + (lRect.top - cRect.top) - cRect.height * anchor + lRect.height / 2;
     container.scrollTo({ top: Math.max(0, targetTop), behavior });
@@ -539,15 +557,17 @@ export function AmllLyricsView({
         const entry = flatWords[i];
         const el = els[i];
         if (!el) continue;
+        // During intro dots keep line 0 unplayed words crisp & legible while at 0% sweep
+        const baseAlpha = actIdx < 0 && entry.lineIdx === 0 ? 0.78 : isFullBleed ? 0.56 : 0.34;
         // Every word evaluates against its OWN real startMs/endMs (never parent progress!)
         if (entry.lineIdx < actIdx && entry.word.endMs <= nowMs) {
-          applyForcedWordState(el, 2);
+          applyForcedWordState(el, 2, baseAlpha);
           states[i] = 2;
         } else if (entry.lineIdx > actIdx && entry.word.startMs >= nowMs) {
-          applyForcedWordState(el, 0);
+          applyForcedWordState(el, 0, baseAlpha);
           states[i] = 0;
         } else {
-          states[i] = applyWordStyle(el, nowMs, entry.word.startMs, entry.word.endMs);
+          states[i] = applyWordStyle(el, nowMs, entry.word.startMs, entry.word.endMs, baseAlpha);
         }
       }
     };
@@ -613,7 +633,8 @@ export function AmllLyricsView({
             if (desired === 0 && prevState === 0) continue;
             if (desired === 2 && prevState === 2) continue;
 
-            states[i] = applyWordStyle(el, nowMs, w.startMs, w.endMs);
+            const baseAlpha = nextIdx < 0 && entry.lineIdx === 0 ? 0.78 : isFullBleed ? 0.56 : 0.34;
+            states[i] = applyWordStyle(el, nowMs, w.startMs, w.endMs, baseAlpha);
           }
         }
         lastPaintedNowMsRef.current = nowMs;
@@ -706,9 +727,11 @@ export function AmllLyricsView({
         onPointerDown={handleManualScrollGesture}
         onClick={handleContainerClick}
         onMouseLeave={() => setHoveredIdx(null)}
-        className={`am-lyrics-mask am-lyrics-scroll no-scrollbar relative flex-1 overflow-y-auto ${
+        className={`${isFullBleed ? 'am-lyrics-mask-fullbleed' : 'am-lyrics-mask'} am-lyrics-scroll ${
+          isFullBleed ? 'am-lyrics-scroll-fullbleed' : ''
+        } no-scrollbar relative flex-1 overflow-y-auto ${
           showIntroDots && activeIdx < 0 ? 'am-lyrics-scroll-intro' : ''
-        } ${compact ? 'px-6' : 'pl-3 pr-8'}`}
+        } ${compact ? 'px-6' : isFullBleed ? 'pl-1 pr-2' : 'pl-3 pr-8'}`}
       >
         {/* Subtle lyric-line shimmer while loading */}
         {loading && (
@@ -845,7 +868,7 @@ export function AmllLyricsView({
 
         {/* Strict Synced Lyrics (mode === 'word' OR mode === 'line') */}
         {!loading && isTimed && (
-          <div className={compact ? 'space-y-[24px]' : 'space-y-[28px]'}>
+          <div className={compact ? 'space-y-[24px]' : isFullBleed ? 'space-y-[20px]' : 'space-y-[28px]'}>
             {showIntroDots && (
               <InterludeDots
                 startTime={0}
@@ -871,10 +894,11 @@ export function AmllLyricsView({
                   : getLineVisuals(
                       distSigned,
                       isFocused,
-                      isIntroFocused,
+                      activeIdx < 0,
                       clearFocus,
                       compact,
-                      lineUsesWordSweep
+                      lineUsesWordSweep,
+                      isFullBleed
                     );
                 const blur = tvMode
                   ? Math.abs(distSigned) > 3
@@ -907,10 +931,12 @@ export function AmllLyricsView({
                   ? isActive
                     ? 'rgba(255, 255, 255, 1)'
                     : isIntroFocused
-                      ? 'rgba(255, 255, 255, 0.62)'
+                      ? 'rgba(255, 255, 255, 0.88)'
                       : isPast
                         ? 'rgba(255, 255, 255, 0.85)'
-                        : 'rgba(255, 255, 255, 0.34)'
+                        : isFullBleed
+                          ? 'rgba(255, 255, 255, 0.72)'
+                          : 'rgba(255, 255, 255, 0.34)'
                   : undefined;
 
                 const isNearViewport = Math.abs(distSigned) <= 4;
@@ -958,7 +984,9 @@ export function AmllLyricsView({
                         onSeek(Math.max(0, line.time - lyricsOffsetSec));
                         scrollToLine(idx, 'smooth');
                       }}
-                      className={`am-lyric-line block cursor-pointer font-bold tracking-[-0.028em] ${
+                      className={`am-lyric-line block cursor-pointer font-bold ${
+                        isFullBleed ? 'tracking-[-0.02em]' : 'tracking-[-0.028em]'
+                      } ${
                         selectionMode
                           ? `rounded-xl px-3 py-1.5 ${
                               isSelected ? 'bg-white/22 ring-1 ring-white/40' : 'hover:bg-white/8'
@@ -969,7 +997,9 @@ export function AmllLyricsView({
                           ? 'text-[clamp(34px,3.6vw,50px)] leading-[1.15]'
                           : compact
                             ? 'text-[clamp(24px,6.6vw,30px)] leading-[1.2]'
-                            : 'text-[clamp(30px,3.2vw,42px)] leading-[1.16]'
+                            : isFullBleed
+                              ? 'text-[clamp(25px,2.5vw,35px)] leading-[1.24]'
+                              : 'text-[clamp(30px,3.2vw,42px)] leading-[1.16]'
                       } ${alignClass}`}
                       style={{
                         opacity,
@@ -1182,7 +1212,7 @@ export function AmllLyricsView({
                   material="tinted"
                   disabled={selectedIndices.length === 0}
                   onClick={onCreateShareCard}
-                  className="rounded-full bg-[#fa243c] px-3.5 text-[12px] font-semibold text-white"
+                  className="rounded-full bg-[var(--am-accent)] px-3.5 text-[12px] font-semibold text-white"
                 >
                   Crear tarjeta
                 </GlassButton>

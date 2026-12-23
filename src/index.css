@@ -4,37 +4,54 @@
 :root {
   --font-sf: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", system-ui, -apple-system, sans-serif;
 
-  /* Light Mode (Default when .dark is removed) */
-  --am-bg: #ffffff;
-  --am-sidebar: #f5f5f7;
-  --am-surface: rgba(0, 0, 0, 0.045);
-  --am-surface-hover: rgba(0, 0, 0, 0.075);
-  --am-elevated: #ffffff;
-  --am-border: rgba(0, 0, 0, 0.08);
-  --am-border-strong: rgba(0, 0, 0, 0.14);
-  --am-text: #1d1d1f;
-  --am-text-secondary: rgba(29, 29, 31, 0.62);
-  --am-text-tertiary: rgba(29, 29, 31, 0.42);
-  --am-accent: #fa243c;
-  --am-accent-hover: #e51b32;
-  --am-accent-soft: rgba(250, 36, 60, 0.12);
-  --am-glass: rgba(248, 248, 250, 0.82);
-  --am-glass-border: rgba(0, 0, 0, 0.10);
-  --am-glass-specular: rgba(255, 255, 255, 0.72);
-  --am-glass-shadow: 0 20px 50px rgba(0, 0, 0, 0.14), 0 4px 14px rgba(0, 0, 0, 0.06);
-  --am-topbar: rgba(255, 255, 255, 0.78);
-  --am-lcd: rgba(0, 0, 0, 0.045);
-  --am-shimmer-a: rgba(0, 0, 0, 0.05);
-  --am-shimmer-b: rgba(0, 0, 0, 0.10);
+  /* Exhale 1.0.703 — emerald + candlelit gold (Light Mode) */
+  --ex-bg: #f8f7f3;
+  --ex-surface-glass: rgba(255, 253, 248, 0.82);
+  --ex-rim-top: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --ex-border: 1px solid rgba(20, 92, 73, 0.12);
+  --ex-gold: #b8892d;
+  --ex-gold-hover: #9c7220;
+  --ex-gold-tint: rgba(184, 137, 45, 0.15);
+  --ex-emerald: #145c49;
+  --ex-emerald-2: #1f7a62;
+  --ex-text: #10221c;
+  --ex-text-2: rgba(16, 34, 28, 0.66);
+  --ex-text-3: rgba(16, 34, 28, 0.44);
+  --ex-ambient-1: rgba(20, 92, 73, 0.10);
+  --ex-ambient-2: rgba(184, 137, 45, 0.12);
+  --ex-ambient-3: rgba(31, 122, 98, 0.07);
+
+  /* Light Mode (legacy tokens remapped to Exhale) */
+  --am-bg: #f8f7f3;
+  --am-sidebar: rgba(255, 253, 248, 0.82);
+  --am-surface: rgba(20, 92, 73, 0.055);
+  --am-surface-hover: rgba(20, 92, 73, 0.10);
+  --am-elevated: #fffdf8;
+  --am-border: rgba(20, 92, 73, 0.12);
+  --am-border-strong: rgba(20, 92, 73, 0.22);
+  --am-text: #10221c;
+  --am-text-secondary: rgba(16, 34, 28, 0.66);
+  --am-text-tertiary: rgba(16, 34, 28, 0.44);
+  --am-accent: #145c49;
+  --am-accent-hover: #0f4a3b;
+  --am-accent-soft: rgba(20, 92, 73, 0.12);
+  --am-glass: rgba(255, 253, 248, 0.82);
+  --am-glass-border: rgba(20, 92, 73, 0.14);
+  --am-glass-specular: rgba(255, 255, 255, 0.9);
+  --am-glass-shadow: 0 20px 50px rgba(16, 34, 28, 0.14), 0 4px 14px rgba(16, 34, 28, 0.06);
+  --am-topbar: rgba(248, 247, 243, 0.76);
+  --am-lcd: rgba(20, 92, 73, 0.055);
+  --am-shimmer-a: rgba(20, 92, 73, 0.05);
+  --am-shimmer-b: rgba(20, 92, 73, 0.10);
 
   /* Navbar Liquid Glass tokens (Light Mode) */
-  --nav-bg: rgba(232, 232, 238, 0.78);
-  --nav-border: rgba(0, 0, 0, 0.08);
-  --nav-shadow: 0 12px 32px rgba(0, 0, 0, 0.10), 0 2px 6px rgba(0, 0, 0, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  --nav-bg: rgba(255, 253, 248, 0.80);
+  --nav-border: rgba(20, 92, 73, 0.12);
+  --nav-shadow: 0 12px 32px rgba(16, 34, 28, 0.10), 0 2px 6px rgba(16, 34, 28, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.85);
   --lens-bg-top: rgba(255, 255, 255, 0.98);
-  --lens-bg-bot: rgba(246, 246, 250, 0.94);
-  --lens-border: rgba(0, 0, 0, 0.08);
-  --lens-shadow: 0 4px 14px rgba(0, 0, 0, 0.14), 0 1px 3px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 1);
+  --lens-bg-bot: rgba(248, 246, 240, 0.94);
+  --lens-border: rgba(184, 137, 45, 0.24);
+  --lens-shadow: 0 4px 14px rgba(16, 34, 28, 0.14), 0 1px 3px rgba(16, 34, 28, 0.08), inset 0 1px 0 rgba(255, 255, 255, 1);
 
   /* Strict global z-index layering */
   --z-base: 1;
@@ -47,48 +64,110 @@
 }
 
 .dark {
-  --am-bg: #1f1f1f;
-  --am-sidebar: #252526;
-  --am-surface: rgba(255, 255, 255, 0.07);
-  --am-surface-hover: rgba(255, 255, 255, 0.11);
-  --am-elevated: #2c2c2e;
-  --am-border: rgba(255, 255, 255, 0.07);
-  --am-border-strong: rgba(255, 255, 255, 0.14);
-  --am-text: rgba(255, 255, 255, 0.95);
-  --am-text-secondary: rgba(235, 235, 245, 0.62);
-  --am-text-tertiary: rgba(235, 235, 245, 0.38);
-  --am-accent: #fa243c;
-  --am-accent-hover: #ff3d54;
-  --am-accent-soft: rgba(250, 36, 60, 0.14);
-  --am-glass: rgba(34, 34, 36, 0.74);
-  --am-glass-border: rgba(255, 255, 255, 0.16);
-  --am-glass-specular: rgba(255, 255, 255, 0.14);
+  /* Exhale 1.0.703 — deep emerald + candlelit gold (Dark Mode) */
+  --ex-bg: #071310;
+  --ex-surface-glass: rgba(13, 33, 27, 0.56);
+  --ex-rim-top: inset 0 1px 0 rgba(246, 218, 158, 0.24);
+  --ex-border: 1px solid rgba(226, 206, 165, 0.12);
+  --ex-gold: #e6c27a;
+  --ex-gold-hover: #f3d696;
+  --ex-gold-tint: rgba(230, 194, 122, 0.15);
+  --ex-emerald: #227a62;
+  --ex-emerald-2: #30a884;
+  --ex-text: rgba(255, 252, 244, 0.95);
+  --ex-text-2: rgba(222, 232, 226, 0.66);
+  --ex-text-3: rgba(205, 220, 212, 0.42);
+  --ex-ambient-1: rgba(34, 122, 98, 0.30);
+  --ex-ambient-2: rgba(230, 194, 122, 0.11);
+  --ex-ambient-3: rgba(48, 168, 132, 0.14);
+
+  --am-bg: #071310;
+  --am-sidebar: rgba(13, 33, 27, 0.56);
+  --am-surface: rgba(230, 194, 122, 0.07);
+  --am-surface-hover: rgba(230, 194, 122, 0.12);
+  --am-elevated: #0d211b;
+  --am-border: rgba(226, 206, 165, 0.12);
+  --am-border-strong: rgba(226, 206, 165, 0.22);
+  --am-text: rgba(255, 252, 244, 0.95);
+  --am-text-secondary: rgba(222, 232, 226, 0.66);
+  --am-text-tertiary: rgba(205, 220, 212, 0.42);
+  --am-accent: #30a884;
+  --am-accent-hover: #3fc29c;
+  --am-accent-soft: rgba(48, 168, 132, 0.16);
+  --am-glass: rgba(13, 33, 27, 0.62);
+  --am-glass-border: rgba(226, 206, 165, 0.16);
+  --am-glass-specular: rgba(246, 218, 158, 0.24);
   --am-glass-shadow: 0 24px 60px rgba(0, 0, 0, 0.56), 0 6px 18px rgba(0, 0, 0, 0.35);
-  --am-topbar: rgba(31, 31, 31, 0.76);
-  --am-lcd: rgba(255, 255, 255, 0.06);
-  --am-shimmer-a: rgba(255, 255, 255, 0.055);
-  --am-shimmer-b: rgba(255, 255, 255, 0.11);
+  --am-topbar: rgba(7, 19, 16, 0.62);
+  --am-lcd: rgba(230, 194, 122, 0.07);
+  --am-shimmer-a: rgba(230, 194, 122, 0.05);
+  --am-shimmer-b: rgba(230, 194, 122, 0.11);
 
   /* Navbar Liquid Glass tokens (Dark Mode — zero white flash) */
-  --nav-bg: rgba(28, 28, 32, 0.84);
-  --nav-border: rgba(255, 255, 255, 0.12);
-  --nav-shadow: 0 16px 40px rgba(0, 0, 0, 0.56), 0 3px 10px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.10);
-  --lens-bg-top: rgba(88, 88, 96, 0.52);
-  --lens-bg-bot: rgba(56, 56, 64, 0.46);
-  --lens-border: rgba(255, 255, 255, 0.16);
-  --lens-shadow: 0 6px 18px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  --nav-bg: rgba(13, 33, 27, 0.72);
+  --nav-border: rgba(226, 206, 165, 0.14);
+  --nav-shadow: 0 16px 40px rgba(0, 0, 0, 0.56), 0 3px 10px rgba(0, 0, 0, 0.30), inset 0 1px 0 rgba(246, 218, 158, 0.24);
+  --lens-bg-top: rgba(34, 70, 58, 0.72);
+  --lens-bg-bot: rgba(19, 48, 39, 0.68);
+  --lens-border: rgba(230, 194, 122, 0.30);
+  --lens-shadow: 0 6px 18px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(246, 218, 158, 0.30);
 }
 
 html[data-theme="dark"],
 html[data-theme="dark"] body {
-  background-color: #1f1f1f;
+  background-color: #071310;
   color-scheme: dark;
 }
 
 html[data-theme="light"],
 html[data-theme="light"] body {
-  background-color: #ffffff;
+  background-color: #f8f7f3;
   color-scheme: light;
+}
+
+/* Exhale ambient canvas: slow living emerald + candlelit-gold glow behind glass panels */
+body::before {
+  content: '';
+  position: fixed;
+  inset: -20%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(38% 42% at 18% 22%, var(--ex-ambient-1), transparent 70%),
+    radial-gradient(34% 38% at 82% 16%, var(--ex-ambient-2), transparent 72%),
+    radial-gradient(42% 44% at 62% 88%, var(--ex-ambient-3), transparent 72%);
+  animation: ex-ambient-drift 26s ease-in-out infinite alternate;
+  will-change: transform;
+}
+@keyframes ex-ambient-drift {
+  0% { transform: translate3d(-2%, -1%, 0) scale(1); }
+  50% { transform: translate3d(2%, 2%, 0) scale(1.08); }
+  100% { transform: translate3d(-1%, 1.5%, 0) scale(1.03); }
+}
+
+/* Brina Glass panel material: frosted emerald glass with top-lit rim */
+.ex-glass {
+  background: var(--ex-surface-glass);
+  -webkit-backdrop-filter: blur(34px) saturate(185%);
+  backdrop-filter: blur(34px) saturate(185%);
+  border: var(--ex-border);
+  box-shadow: var(--ex-rim-top), 0 24px 60px rgba(0, 0, 0, 0.38);
+  color: var(--ex-text);
+}
+.ex-rim {
+  box-shadow: var(--ex-rim-top);
+}
+.dark .ex-glass {
+  box-shadow: var(--ex-rim-top), 0 24px 60px rgba(0, 0, 0, 0.46);
+}
+@media (max-width: 767px) {
+  .ex-glass {
+    -webkit-backdrop-filter: blur(22px) saturate(150%);
+    backdrop-filter: blur(22px) saturate(150%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  body::before { animation: none; }
 }
 
 html,
@@ -98,7 +177,7 @@ body,
   margin: 0;
   padding: 0;
   font-family: var(--font-sf);
-  background-color: var(--am-bg);
+  background-color: transparent;
   color: var(--am-text);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -126,7 +205,6 @@ button:focus {
 .liquid-glass {
   background: var(--am-glass);
   backdrop-filter: blur(42px) saturate(210%);
-  -webkit-backdrop-filter: blur(42px) saturate(210%);
   border: 1px solid var(--am-glass-border);
   box-shadow: var(--am-glass-shadow), inset 0 1px 0 var(--am-glass-specular);
 }
@@ -134,21 +212,95 @@ button:focus {
 .topbar-glass {
   background: var(--am-topbar);
   backdrop-filter: blur(28px) saturate(180%);
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
 }
 
-/* 3-section Liquid Glass sliding nav capsule (single persistent GPU lens, zero white flash) */
+/* 3-section clean sidebar nav (no outer box; single persistent GPU lens, zero white flash) */
 .am-nav-capsule {
-  background: var(--nav-bg);
-  border: 1px solid var(--nav-border);
-  box-shadow: var(--nav-shadow);
-  backdrop-filter: blur(26px) saturate(165%);
-  -webkit-backdrop-filter: blur(26px) saturate(165%);
+  background: transparent;
+  border: none;
+  box-shadow: none;
   isolation: isolate;
   transform: translate3d(0, 0, 0);
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
   -webkit-tap-highlight-color: transparent;
+}
+
+/* Browse Categories grid: 2 cols mobile, 3 cols tablet, 4 cols desktop (>=1100px) */
+.am-category-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (min-width: 640px) {
+  .am-category-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1100px) {
+  .am-category-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* Floating Exhale player capsule (desktop) — Brina Glass with top-lit rim */
+.am-player-capsule {
+  --pl-text: rgba(255, 252, 244, 0.95);
+  --pl-text-2: rgba(222, 232, 226, 0.66);
+  --pl-icon: rgba(255, 252, 244, 0.74);
+  --pl-icon-hover: #ffffff;
+  --pl-icon-active: #ffffff;
+  --pl-hover: rgba(230, 194, 122, 0.12);
+  --pl-track: rgba(230, 194, 122, 0.20);
+  --pl-fill: rgba(246, 218, 158, 0.92);
+  --pl-fill-active: #f3d696;
+  --pl-time: rgba(255, 252, 244, 0.95);
+  background: rgba(9, 26, 21, 0.70);
+  -webkit-backdrop-filter: blur(42px) saturate(190%);
+  backdrop-filter: blur(42px) saturate(190%);
+  border: 1px solid rgba(226, 206, 165, 0.16);
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.55),
+    0 8px 20px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(246, 218, 158, 0.26);
+  color: var(--pl-text);
+}
+
+html:not(.dark) .am-player-capsule {
+  --pl-text: #10221c;
+  --pl-text-2: rgba(16, 34, 28, 0.62);
+  --pl-icon: rgba(16, 34, 28, 0.66);
+  --pl-icon-hover: #10221c;
+  --pl-icon-active: #10221c;
+  --pl-hover: rgba(20, 92, 73, 0.08);
+  --pl-track: rgba(20, 92, 73, 0.16);
+  --pl-fill: rgba(20, 92, 73, 0.82);
+  --pl-fill-active: #145c49;
+  --pl-time: #10221c;
+  background: rgba(255, 253, 248, 0.80);
+  border-color: rgba(20, 92, 73, 0.12);
+  box-shadow:
+    0 20px 50px rgba(16, 34, 28, 0.16),
+    0 4px 14px rgba(16, 34, 28, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+/* Floating Up Next queue panel (desktop) */
+.am-queue-panel {
+  background: rgba(9, 26, 21, 0.72);
+  -webkit-backdrop-filter: blur(42px) saturate(190%);
+  backdrop-filter: blur(42px) saturate(190%);
+  border: 1px solid rgba(226, 206, 165, 0.16);
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(246, 218, 158, 0.24);
+  color: var(--am-text);
+}
+
+html:not(.dark) .am-queue-panel {
+  background: rgba(255, 253, 248, 0.86);
+  border-color: rgba(20, 92, 73, 0.12);
+  box-shadow:
+    0 20px 50px rgba(16, 34, 28, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8);
 }
 
 .am-nav-lens {
@@ -178,10 +330,7 @@ button:focus {
 }
 
 .am-nav-tab-active {
-  color: #fa243c;
-}
-.dark .am-nav-tab-active {
-  color: #ff455b;
+  color: var(--am-accent);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -321,6 +470,10 @@ input[type="search"]:focus-visible {
   mask-image: linear-gradient(to bottom, transparent 0%, #000 14%, #000 80%, transparent 100%);
   -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 14%, #000 80%, transparent 100%);
 }
+.am-lyrics-mask-fullbleed {
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 10%, #000 84%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 10%, #000 84%, transparent 100%);
+}
 
 /* Lyrics scroll container: never use CSS scroll-behavior: smooth; generous centering padding */
 .am-lyrics-scroll {
@@ -333,9 +486,19 @@ input[type="search"]:focus-visible {
 .am-lyrics-scroll-intro {
   padding-top: 14vh;
 }
+.am-lyrics-scroll-fullbleed {
+  padding-top: 14vh;
+  padding-bottom: 36vh;
+}
+.am-lyrics-scroll-fullbleed.am-lyrics-scroll-intro {
+  padding-top: 8vh;
+}
 @media (min-width: 768px) {
   .am-lyrics-scroll-intro {
     padding-top: 18vh;
+  }
+  .am-lyrics-scroll-fullbleed.am-lyrics-scroll-intro {
+    padding-top: 6vh;
   }
 }
 
@@ -586,5 +749,250 @@ input[type="search"]::-webkit-search-results-decoration {
   .am-mesh-c,
   .am-marquee-active {
     animation: none !important;
+  }
+}
+
+@keyframes am-marquee {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(calc(-100% + 100%)); }
+}
+
+/* ──────────────────────────────────────────────────────────────────────────
+   Unified Liquid Popover material (Apple Music / macOS style)
+   ────────────────────────────────────────────────────────────────────────── */
+.am-liquid-popover {
+  border-radius: 18px;
+  padding: 6px;
+  max-height: min(72dvh, 480px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: var(--ex-text);
+  outline: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  background: rgba(255, 253, 248, 0.86);
+  -webkit-backdrop-filter: blur(36px) saturate(190%);
+  backdrop-filter: blur(36px) saturate(190%);
+  border: var(--ex-border);
+  box-shadow: var(--ex-rim-top), 0 16px 40px rgba(16, 34, 28, 0.16);
+}
+html.dark .am-liquid-popover,
+.dark .am-liquid-popover,
+[data-theme="dark"] .am-liquid-popover {
+  background: rgba(11, 29, 24, 0.82);
+  border: 1px solid rgba(226, 206, 165, 0.16);
+  box-shadow: inset 0 1px 0 rgba(246, 218, 158, 0.24), 0 24px 58px rgba(0, 0, 0, 0.58);
+}
+
+.am-pop-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--am-text);
+  cursor: pointer;
+  outline: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 120ms ease;
+}
+.am-pop-item:hover,
+.am-pop-item:focus-visible {
+  background: rgba(0, 0, 0, 0.06);
+}
+.dark .am-pop-item:hover,
+html.dark .am-pop-item:hover,
+[data-theme="dark"] .am-pop-item:hover,
+.dark .am-pop-item:focus-visible,
+[data-theme="dark"] .am-pop-item:focus-visible {
+  background: rgba(255, 255, 255, 0.10);
+}
+.am-pop-item:disabled,
+.am-pop-item[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.am-pop-item[data-destructive="true"] {
+  color: #ff453a;
+}
+.am-pop-item svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+.am-pop-item .am-pop-item-trailing {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--am-text-tertiary);
+  font-size: 11px;
+}
+.am-pop-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: rgba(0, 0, 0, 0.07);
+}
+.dark .am-pop-sep,
+html.dark .am-pop-sep,
+[data-theme="dark"] .am-pop-sep {
+  background: rgba(255, 255, 255, 0.09);
+}
+.am-pop-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 8px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.07);
+}
+.dark .am-pop-header,
+html.dark .am-pop-header,
+[data-theme="dark"] .am-pop-header {
+  border-bottom-color: rgba(255, 255, 255, 0.09);
+}
+.am-pop-back {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding: 0 8px;
+  margin-bottom: 2px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--am-text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.am-pop-back:hover {
+  background: rgba(0, 0, 0, 0.06);
+}
+.dark .am-pop-back:hover,
+html.dark .am-pop-back:hover,
+[data-theme="dark"] .am-pop-back:hover {
+  background: rgba(255, 255, 255, 0.10);
+}
+
+.am-liquid-sheet {
+  border-radius: 22px 22px 0 0 !important;
+  padding: 8px 8px calc(10px + env(safe-area-inset-bottom, 0px)) !important;
+  max-height: 84dvh;
+  width: 100%;
+}
+.am-liquid-grabber {
+  width: 38px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.22);
+  margin: 2px auto 8px;
+}
+.dark .am-liquid-grabber,
+html.dark .am-liquid-grabber,
+[data-theme="dark"] .am-liquid-grabber {
+  background: rgba(255, 255, 255, 0.28);
+}
+@media (max-width: 639px) {
+  .am-pop-item {
+    height: 46px;
+    font-size: 14px;
+  }
+  .am-pop-back {
+    height: 44px;
+  }
+}
+
+/* Hide only the peripheral controls when playback has been idle. */
+.am-np-root .np-peripheral-controls {
+  transition: opacity 0.35s ease;
+}
+.am-np-root.np-idle .np-peripheral-controls {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+.am-np-root.np-idle,
+.am-np-root.np-idle *,
+.am-tv-root.np-idle,
+.am-tv-root.np-idle * {
+  cursor: none !important;
+}
+
+/* Dock search morph: the glass capsule hosts the real search field */
+.am-dock-search form input {
+  background: transparent !important;
+  border: 0 !important;
+  height: 44px !important;
+  padding-left: 34px !important;
+  padding-right: 34px !important;
+  font-size: 15px !important;
+}
+.am-dock-search form input:focus {
+  border: 0 !important;
+}
+
+/* Exhale launch intro / settings 3-zone helpers */
+.am-settings-modal {
+  max-height: min(86dvh, 760px);
+}
+@media (max-width: 767px) {
+  .am-settings-modal {
+    height: 90dvh;
+    max-height: 90dvh;
+    border-radius: 24px 24px 0 0;
+  }
+}
+
+/* Favorites header wash: tinted from the dominant colour, fading to emerald */
+.am-favorites-wash {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 360px;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Theme-aware remap for legacy dark-only utility classes inside Audio Output */
+.am-audio-output .text-white {
+  color: var(--am-text) !important;
+}
+.am-audio-output [class*="text-white/"] {
+  color: var(--am-text-secondary) !important;
+}
+.am-audio-output [class*="hover:bg-white"]:hover {
+  background-color: var(--am-surface-hover) !important;
+}
+.am-audio-output [class*="bg-white/"] {
+  background-color: var(--am-surface) !important;
+}
+.am-audio-output [class*="border-white/"] {
+  border-color: var(--am-border) !important;
+}
+.am-audio-output [class*="bg-black/"] {
+  background-color: var(--am-surface) !important;
+}
+.am-audio-output .bg-\[\#fa243c\] {
+  color: #ffffff !important;
+}
+
+
+
+/* Exhale Immersive: outlined editorial clock */
+.np-immersive-clock {
+  font-size: clamp(56px, 10.5vw, 116px);
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 639px) {
+  .np-immersive-clock {
+    font-size: clamp(50px, 15vw, 74px);
   }
 }

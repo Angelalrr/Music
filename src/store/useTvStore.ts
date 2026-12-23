@@ -32,6 +32,20 @@ export interface TvPlaybackState {
   needsAudioUnlock: boolean;
   roomName: string;
   qrOpen: boolean;
+  playerStyle?: 'normal' | 'exhale';
+  lyricsOpen?: boolean;
+  immersiveOpen?: boolean;
+  showQueue?: boolean;
+  showClock?: boolean;
+  immersiveParticles?: boolean;
+  motionAspectOrder?: string[];
+  motionProviderOrder?: string[];
+  lyricsSource?: string;
+  lyricsOffset?: number;
+  shuffleMode?: 'off' | 'shuffle' | 'smart';
+  fade?: boolean;
+  sleepTimer?: string;
+  bestPart?: number;
 }
 
 export interface SavedTv {
@@ -55,6 +69,7 @@ export type TvCommand =
   | { type: 'CMD_SET_VIDEO_MODE'; mode: TvViewMode }
   | { type: 'CMD_SET_VIDEO_ASPECT'; aspect: TvVideoAspect }
   | { type: 'CMD_SET_MOTION_ART'; enabled: boolean }
+  | { type: 'CMD_SYNC_PREFS'; prefs: Partial<TvPlaybackState> }
   | { type: 'CMD_SET_SHUFFLE'; value: boolean }
   | { type: 'CMD_SET_REPEAT'; value: RepeatMode }
   | { type: 'CMD_SHOW_QR'; open: boolean }

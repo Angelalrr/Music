@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
 import {
   Camera,
   Cast,
   Check,
   ChevronLeft,
   ChevronRight,
-  ExternalLink,
   Loader2,
   Pencil,
   Power,
@@ -18,8 +16,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { GlassCard } from './liquid-glass';
-import { Portal } from './Portal';
+import { LiquidPopover, type PopoverAnchor } from './ui/LiquidPopover';
 import { useTvStore, type TvVideoAspect, type TvViewMode } from '../store/useTvStore';
 import { useMusicStore } from '../store/useMusicStore';
 import {
@@ -29,12 +26,14 @@ import {
 } from '../utils/castSender';
 import { extractPairTokenFromQrText, formatPairCodeClient } from '../utils/tvHelpers';
 import { haptic } from '../utils/haptics';
+import { Artwork } from './Artwork';
 
 interface AudioOutputPopoverProps {
   open: boolean;
   onClose: () => void;
   positionClass?: string;
   anchorRef?: React.RefObject<HTMLElement | null>;
+  anchor?: PopoverAnchor | null;
 }
 
 interface BarcodeDetectorLike {
@@ -49,11 +48,59 @@ function getBarcodeDetector(): BarcodeDetectorCtor | null {
   return typeof w.BarcodeDetector === 'function' ? w.BarcodeDetector : null;
 }
 
+function HeroVolume({
+  value,
+  muted,
+  onChange,
+  onToggleMute,
+  label,
+}: {
+  value: number;
+  muted: boolean;
+  onChange: (v: number) => void;
+  onToggleMute: () => void;
+  label: string;
+}) {
+  const eff = Math.round(muted ? 0 : Math.max(0, Math.min(100, value)));
+  const Icon = eff === 0 ? VolumeX : eff < 50 ? Volume1 : Volume2;
+  return (
+    <div className="mt-3 flex items-center gap-2.5">
+      <button
+        type="button"
+        onClick={onToggleMute}
+        aria-label={muted ? 'Activar sonido' : 'Silenciar'}
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--ex-text-2)] transition-colors hover:bg-[var(--am-surface-hover)] hover:text-[var(--ex-text)]"
+      >
+        <Icon className="h-4 w-4" strokeWidth={1.9} />
+      </button>
+      <input
+        type="range"
+        min={0}
+        max={100}
+        value={eff}
+        aria-label={label}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="am-range h-4 flex-1"
+        style={{ accentColor: 'var(--am-accent)' }}
+      />
+      <span className="w-9 shrink-0 text-right tabular-nums text-[11.5px] font-semibold text-[var(--ex-text-2)]">
+        {eff}%
+      </span>
+    </div>
+  );
+}
+
+/**
+ * Exhale Connect — Output Picker.
+ * Hero card on top (the device you are on, carrying the cover, live state and
+ * its own volume slider) and the other devices as a quiet list underneath.
+ * On mobile it opens as a Brina Glass bottom sheet.
+ */
 export function AudioOutputPopover({
   open,
   onClose,
-  positionClass = 'bottom-[calc(100%+10px)] left-0',
   anchorRef,
+  anchor,
 }: AudioOutputPopoverProps) {
   const [view, setView] = useState<'main' | 'pair'>('main');
   const [codeInput, setCodeInput] = useState('');
@@ -62,9 +109,7 @@ export function AudioOutputPopover({
   const [nameDraft, setNameDraft] = useState('');
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scannerHint, setScannerHint] = useState('');
-  const [coords, setCoords] = useState<{ left: number; top?: number; bottom?: number } | null>(null);
 
-  const popoverRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const scanTimerRef = useRef<number | null>(null);
@@ -93,6 +138,10 @@ export function AudioOutputPopover({
   const queue = useMusicStore((s) => s.queue);
   const currentTime = useMusicStore((s) => s.currentTime);
   const isPlaying = useMusicStore((s) => s.isPlaying);
+  const volume = useMusicStore((s) => s.volume);
+  const isMuted = useMusicStore((s) => s.isMuted);
+  const setVolume = useMusicStore((s) => s.setVolume);
+  const toggleMute = useMusicStore((s) => s.toggleMute);
   const resumeFromTv = useMusicStore((s) => s.resumeFromTv);
   const showToast = useMusicStore((s) => s.showToast);
 
@@ -124,52 +173,6 @@ export function AudioOutputPopover({
     }
     setNameDraft(roomName);
   }, [open, roomName]);
-
-  useEffect(() => {
-    if (!open || !anchorRef) {
-      setCoords(null);
-      return;
-    }
-    const reposition = () => {
-      const el = anchorRef.current;
-      if (!el) return;
-      const rect = el.getBoundingClientRect();
-      const popW = Math.min(308, window.innerWidth - 24);
-      let left = rect.left;
-      if (positionClass.includes('right-0')) {
-        left = rect.right - popW;
-      } else if (positionClass.includes('left-1/2')) {
-        left = rect.left + rect.width / 2 - popW / 2;
-      }
-      left = Math.max(12, Math.min(window.innerWidth - popW - 12, left));
-      if (positionClass.includes('top-')) {
-        const top = Math.max(12, Math.min(window.innerHeight - 160, rect.bottom + 8));
-        setCoords({ left, top });
-      } else {
-        const bottom = Math.max(12, window.innerHeight - rect.top + 12);
-        setCoords({ left, bottom });
-      }
-    };
-    reposition();
-    window.addEventListener('resize', reposition);
-    window.addEventListener('scroll', reposition, true);
-    return () => {
-      window.removeEventListener('resize', reposition);
-      window.removeEventListener('scroll', reposition, true);
-    };
-  }, [open, anchorRef, positionClass]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [open, onClose]);
 
   useEffect(() => {
     return () => {
@@ -264,9 +267,7 @@ export function AudioOutputPopover({
     if (envStatus === 'iframe' || envStatus === 'insecure') {
       showToast({
         message:
-          'Para transmitir a tu TV desde PC, abre la app en una pestaña nueva con HTTPS (Chrome o Edge).',
-        actionLabel: 'Abrir en nueva pestaña',
-        actionUrl: window.location.href,
+          'Para transmitir a tu TV desde PC, abre esta app en Chrome o Edge con HTTPS. También puedes usar Conectar por /tv con código o QR.',
       });
       return;
     }
@@ -298,496 +299,488 @@ export function AudioOutputPopover({
   const tvQrOpen = Boolean(tvState?.qrOpen);
   const tvVideoAspect: TvVideoAspect = tvState?.videoAspect === '16:9' ? '16:9' : '1:1';
   const tvMotionArt = Boolean(tvState?.motionArtEnabled);
-  const VolumeIcon = tvVol === 0 ? VolumeX : tvVol < 50 ? Volume1 : Volume2;
   const tvPageUrl = typeof window !== 'undefined' ? `${window.location.origin}/tv` : '/tv';
 
-  const usePortal = Boolean(anchorRef);
+  const rowBtn =
+    'flex w-full items-center gap-3 rounded-[14px] px-3 py-2.5 text-left transition-colors hover:bg-[var(--am-surface-hover)]';
+
+  const heroCover = (
+    <Artwork
+      src={currentTrack?.cover}
+      alt={currentTrack?.title ?? 'Portada'}
+      rounded="rounded-[12px]"
+      className="h-[58px] w-[58px] shrink-0 shadow-[0_10px_24px_rgba(0,0,0,0.32)]"
+    />
+  );
+
   const popoverContent = (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          ref={popoverRef}
-          data-audio-output-popover="true"
-          initial={{ opacity: 0, y: 8, scale: 0.95 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: 6, scale: 0.95 }}
-          transition={{ duration: 0.16, ease: 'easeOut' }}
-          onClick={(e) => e.stopPropagation()}
-          style={
-            usePortal && coords
-              ? {
-                  position: 'fixed',
-                  left: coords.left,
-                  ...(coords.top !== undefined ? { top: coords.top } : { bottom: coords.bottom }),
-                  zIndex: 'var(--z-popovers)',
-                }
-              : { zIndex: 'var(--z-popovers)' }
-          }
-          className={`${usePortal ? '' : `absolute ${positionClass}`} w-[308px] max-w-[calc(100vw-24px)]`}
-        >
-          <GlassCard
-            blur={14}
-            tint={0.8}
-            optics={{ borderAlpha: 0.14, dark: { borderAlpha: 0.16, tint: 0.78 } }}
-            className="rounded-[18px] border border-white/16 bg-[#202024]/92 p-2.5 text-white shadow-[0_22px_54px_rgba(0,0,0,0.52)]"
+    <div className="am-audio-output">
+      {isConnected ? (
+        /* ── HERO CARD: connected TV ─────────────────────────────────── */
+        <div className="space-y-2.5 pb-1">
+          <div
+            className="ex-rim rounded-[18px] border border-[var(--ex-border)] p-3"
+            style={{
+              background:
+                'linear-gradient(160deg, rgba(230,194,122,0.16) 0%, rgba(48,168,132,0.12) 55%, rgba(13,33,27,0.10) 100%)',
+            }}
           >
-            {/* ════════════════════════════════════════════════════════════
-                SCREEN 3 — Connected to a TV
-               ════════════════════════════════════════════════════════════ */}
-            {isConnected ? (
-              <div className="space-y-2.5">
-                <div className="flex items-start justify-between gap-2 px-1.5 pt-0.5">
-                  <div className="min-w-0 flex-1">
-                    {editingName ? (
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          void renameRoom(nameDraft);
-                          setEditingName(false);
-                        }}
-                        className="flex items-center gap-1.5"
-                      >
-                        <input
-                          type="text"
-                          value={nameDraft}
-                          maxLength={40}
-                          autoFocus
-                          onChange={(e) => setNameDraft(e.target.value)}
-                          className="h-7 min-w-0 flex-1 rounded-lg border border-white/20 bg-white/10 px-2 text-[12.5px] font-semibold text-white focus:border-[#fa243c] focus:outline-none"
-                        />
-                        <button
-                          type="submit"
-                          aria-label="Guardar nombre"
-                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#fa243c] text-white"
-                        >
-                          <Check className="h-3.5 w-3.5" strokeWidth={2.5} />
-                        </button>
-                      </form>
-                    ) : (
-                      <div className="flex items-center gap-1.5">
-                        <p className="truncate text-[13.5px] font-bold text-white">
-                          Transmitiendo a {roomName}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setNameDraft(roomName);
-                            setEditingName(true);
-                          }}
-                          aria-label="Renombrar TV"
-                          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-white/50 hover:bg-white/12 hover:text-white"
-                        >
-                          <Pencil className="h-3 w-3" strokeWidth={2} />
-                        </button>
-                      </div>
-                    )}
-                    <div className="mt-0.5 flex items-center gap-1.5 text-[11.5px]">
-                      <span
-                        className={`inline-block h-1.5 w-1.5 rounded-full ${
-                          status === 'connected' ? 'bg-[#30d158]' : 'bg-amber-400'
-                        }`}
-                      />
-                      <span className={status === 'connected' ? 'text-[#30d158]' : 'text-amber-300'}>
-                        {status === 'connected' ? 'Conectado' : 'Reconectando...'}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Segmented Liquid Glass Control: Letras | Portada | Video */}
-                <div
-                  role="group"
-                  aria-label="Vista en TV"
-                  className="grid grid-cols-3 gap-1 rounded-full border border-white/12 bg-white/[0.08] p-1"
-                >
-                  {(
-                    [
-                      { id: 'lyrics', label: 'Letras' },
-                      { id: 'cover', label: 'Portada' },
-                      { id: 'video', label: 'Video' },
-                    ] as Array<{ id: TvViewMode; label: string }>
-                  ).map((opt) => {
-                    const active = (tvState?.mode ?? 'lyrics') === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => handleModeChange(opt.id)}
-                        aria-pressed={active}
-                        className={`rounded-full px-2 py-1 text-[12px] font-semibold transition-colors ${
-                          active
-                            ? 'bg-white text-[#1d1d1f] shadow-sm'
-                            : 'text-white/70 hover:text-white'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Video aspect toggle on TV (1:1 default vs 16:9 fullscreen) */}
-                {(tvState?.mode ?? 'lyrics') === 'video' && (
-                  <div className="flex items-center justify-between gap-2 rounded-[12px] bg-white/[0.07] px-2.5 py-2">
-                    <span className="text-[12px] font-medium text-white/75">Formato de video</span>
-                    <div className="grid grid-cols-2 gap-1 rounded-full bg-white/10 p-0.5">
-                      {(['1:1', '16:9'] as TvVideoAspect[]).map((asp) => (
-                        <button
-                          key={asp}
-                          type="button"
-                          onClick={() => {
-                            haptic(8);
-                            sendCommand({ type: 'CMD_SET_VIDEO_ASPECT', aspect: asp });
-                          }}
-                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition-colors ${
-                            tvVideoAspect === asp
-                              ? 'bg-white text-[#1d1d1f]'
-                              : 'text-white/70 hover:text-white'
-                          }`}
-                        >
-                          {asp}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Independent TV Motion Artwork toggle (OFF by default for 1 GB RAM sticks) */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    haptic(8);
-                    sendCommand({ type: 'CMD_SET_MOTION_ART', enabled: !tvMotionArt });
-                  }}
-                  className="flex w-full items-center justify-between rounded-[11px] px-2.5 py-2 text-left text-[13px] font-medium text-white/88 transition-colors hover:bg-white/10"
-                >
-                  <span>Carátulas animadas en TV</span>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
-                      tvMotionArt ? 'bg-[#30d158]/20 text-[#30d158]' : 'bg-white/10 text-white/55'
-                    }`}
-                  >
-                    {tvMotionArt ? 'ON' : 'OFF'}
-                  </span>
-                </button>
-
-                {/* TV Volume Slider */}
-                <div className="rounded-[12px] bg-white/[0.07] px-2.5 py-2">
-                  <div className="mb-1 flex items-center justify-between text-[11.5px] text-white/65">
-                    <span>Volumen de la TV</span>
-                    <span className="tabular-nums font-semibold text-white/90">{tvVol}%</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => sendCommand({ type: 'CMD_SET_VOLUME', volume: tvVol > 0 ? 0 : 75 })}
-                      aria-label={tvVol === 0 ? 'Activar sonido de TV' : 'Silenciar TV'}
-                      className="text-white/75 hover:text-white"
-                    >
-                      <VolumeIcon className="h-4 w-4" strokeWidth={2} />
-                    </button>
-                    <input
-                      type="range"
-                      min={0}
-                      max={100}
-                      value={tvVol}
-                      onChange={(e) => sendCommand({ type: 'CMD_SET_VOLUME', volume: Number(e.target.value) })}
-                      aria-label="Volumen de la TV"
-                      className="am-range h-4 flex-1"
-                    />
-                    <Volume2 className="h-3.5 w-3.5 text-white/45" strokeWidth={2} />
-                  </div>
-                </div>
-
-                {/* Show QR on TV */}
-                <button
-                  type="button"
-                  onClick={() => sendCommand({ type: 'CMD_SHOW_QR', open: !tvQrOpen })}
-                  className="flex w-full items-center justify-between rounded-[11px] px-2.5 py-2 text-left text-[13px] font-medium text-white/88 transition-colors hover:bg-white/10"
-                >
-                  <span className="flex items-center gap-2.5">
-                    <QrCode className="h-4 w-4 text-white/75" strokeWidth={1.9} />
-                    <span>Mostrar QR de la sala</span>
-                  </span>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
-                      tvQrOpen ? 'bg-[#30d158]/20 text-[#30d158]' : 'bg-white/10 text-white/55'
-                    }`}
-                  >
-                    {tvQrOpen ? 'Visible' : 'Oculto'}
-                  </span>
-                </button>
-
-                <div className="h-px bg-white/10" />
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    haptic(10);
-                    resumeFromTv();
-                    onClose();
-                  }}
-                  className="flex w-full items-center gap-2.5 rounded-[11px] px-2.5 py-2 text-left text-[13px] font-medium text-white transition-colors hover:bg-white/12"
-                >
-                  <Smartphone className="h-4 w-4 text-white/85" strokeWidth={1.9} />
-                  <span>Retomar en este dispositivo</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    haptic(12);
-                    void disconnectAndCloseRoom();
-                    showToast({ message: 'Sala de TV cerrada' });
-                    onClose();
-                  }}
-                  className="flex w-full items-center gap-2.5 rounded-[11px] px-2.5 py-2 text-left text-[13px] font-medium text-[#ff6978] transition-colors hover:bg-[#fa243c]/16"
-                >
-                  <Power className="h-4 w-4" strokeWidth={2} />
-                  <span>Desconectar y cerrar sala</span>
-                </button>
-              </div>
-            ) : view === 'pair' ? (
-              /* ════════════════════════════════════════════════════════════
-                 SCREEN 2 — Sub-panel Conectar por /tv
-                 ════════════════════════════════════════════════════════════ */
-              <div className="space-y-2.5">
-                <div className="flex items-center gap-1.5 px-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      cancelPendingApproval();
-                      clearError();
-                      stopScanner();
-                      setView('main');
+            <div className="flex items-start gap-3">
+              {heroCover}
+              <div className="min-w-0 flex-1">
+                {editingName ? (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void renameRoom(nameDraft);
+                      setEditingName(false);
                     }}
-                    className="flex h-7 items-center gap-0.5 rounded-full px-1.5 text-[12.5px] font-medium text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+                    className="flex items-center gap-1.5"
                   >
-                    <ChevronLeft className="h-4 w-4" strokeWidth={2} />
-                    <span>Volver</span>
-                  </button>
-                  <h4 className="text-[13.5px] font-bold text-white">Conectar por /tv</h4>
-                </div>
-
-                {/* Saved TVs */}
-                {savedTvs.length > 0 && (
-                  <div className="space-y-1">
-                    <p className="px-1.5 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-white/45">
-                      TVs guardadas
-                    </p>
-                    {savedTvs.slice(0, 3).map((tv) => (
-                      <div
-                        key={tv.roomId}
-                        className="flex items-center justify-between gap-2 rounded-[11px] bg-white/[0.07] px-2.5 py-1.5"
-                      >
-                        <div className="flex min-w-0 items-center gap-2">
-                          <Tv className="h-4 w-4 shrink-0 text-white/75" strokeWidth={1.9} />
-                          <span className="truncate text-[12.5px] font-semibold text-white">
-                            {tv.roomName}
-                          </span>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              connectToRoom({
-                                roomId: tv.roomId,
-                                roomName: tv.roomName,
-                                deviceToken: tv.deviceToken,
-                              });
-                              onClose();
-                            }}
-                            className="rounded-full bg-[#fa243c] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#e51f35]"
-                          >
-                            Conectar
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => forgetSavedTv(tv.roomId)}
-                            aria-label={`Olvidar ${tv.roomName}`}
-                            className="flex h-6 w-6 items-center justify-center rounded-full text-white/45 hover:bg-white/12 hover:text-white"
-                          >
-                            <X className="h-3.5 w-3.5" strokeWidth={2} />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {/* 8-char manual pairing code */}
-                <form onSubmit={handlePairSubmit} className="space-y-2 rounded-[12px] bg-white/[0.06] p-2.5">
-                  <label
-                    htmlFor="tv-pair-code-input"
-                    className="block text-[11px] font-semibold uppercase tracking-[0.05em] text-white/55"
-                  >
-                    Código único (8 caracteres)
-                  </label>
-                  <div className="flex gap-1.5">
                     <input
-                      id="tv-pair-code-input"
                       type="text"
-                      value={codeInput}
-                      disabled={waitingApproval}
-                      onChange={(e) => {
-                        clearError();
-                        setCodeInput(formatPairCodeClient(e.target.value));
-                      }}
-                      placeholder="K7M9-P4X2"
-                      autoCapitalize="characters"
-                      autoCorrect="off"
-                      spellCheck={false}
-                      className="h-10 min-w-0 flex-1 rounded-xl border border-white/16 bg-black/30 px-3 text-center font-mono text-[15px] font-bold tracking-[0.14em] text-white placeholder:text-white/25 focus:border-[#fa243c] focus:outline-none disabled:opacity-50"
+                      value={nameDraft}
+                      maxLength={40}
+                      autoFocus
+                      onChange={(e) => setNameDraft(e.target.value)}
+                      className="h-7 min-w-0 flex-1 rounded-lg border border-[var(--am-border-strong)] bg-[var(--am-surface)] px-2 text-[12.5px] font-semibold text-[var(--ex-text)] focus:border-[var(--am-accent)] focus:outline-none"
                     />
                     <button
                       type="submit"
-                      disabled={waitingApproval || codeInput.replace(/[^A-Z0-9]/gi, '').length < 8}
-                      className="flex h-10 shrink-0 items-center justify-center rounded-xl bg-[#fa243c] px-3.5 text-[12.5px] font-semibold text-white transition-opacity hover:bg-[#e51f35] disabled:opacity-45"
+                      aria-label="Guardar nombre"
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--am-accent)] text-white"
+                    >
+                      <Check className="h-3.5 w-3.5" strokeWidth={2.5} />
+                    </button>
+                  </form>
+                ) : (
+                  <div className="flex items-center gap-1.5">
+                    <p className="truncate text-[14px] font-bold text-[var(--ex-text)]">{roomName}</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNameDraft(roomName);
+                        setEditingName(true);
+                      }}
+                      aria-label="Renombrar TV"
+                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[var(--ex-text-3)] hover:bg-[var(--am-surface-hover)] hover:text-[var(--ex-text)]"
+                    >
+                      <Pencil className="h-3 w-3" strokeWidth={2} />
+                    </button>
+                  </div>
+                )}
+                <p className="mt-0.5 truncate text-[12px] text-[var(--ex-text-2)]">
+                  {currentTrack ? `${currentTrack.title} · ${currentTrack.artist}` : 'Sin reproducción'}
+                </p>
+                <p className="mt-1 flex items-center gap-1.5 text-[11.5px] font-medium">
+                  <span
+                    className="inline-block h-1.5 w-1.5 rounded-full"
+                    style={{
+                      background: status === 'connected' ? 'var(--ex-emerald-2)' : '#e6c27a',
+                    }}
+                  />
+                  <span style={{ color: status === 'connected' ? 'var(--ex-emerald-2)' : 'var(--ex-gold)' }}>
+                    {status === 'connected' ? '● Conectado' : 'Reconectando...'}
+                  </span>
+                </p>
+              </div>
+              <Tv className="h-4 w-4 shrink-0 text-[var(--ex-gold)]" strokeWidth={1.9} />
+            </div>
+
+            <HeroVolume
+              value={tvVol}
+              muted={tvVol === 0}
+              label="Volumen de la TV"
+              onChange={(v) => sendCommand({ type: 'CMD_SET_VOLUME', volume: v })}
+              onToggleMute={() =>
+                sendCommand({ type: 'CMD_SET_VOLUME', volume: tvVol > 0 ? 0 : 75 })
+              }
+            />
+          </div>
+
+          {/* TV view controls */}
+          <div
+            role="group"
+            aria-label="Vista en TV"
+            className="grid grid-cols-3 gap-1 rounded-full border border-[var(--ex-border)] bg-[var(--am-surface)] p-1"
+          >
+            {(
+              [
+                { id: 'lyrics', label: 'Letras' },
+                { id: 'cover', label: 'Portada' },
+                { id: 'video', label: 'Video' },
+              ] as Array<{ id: TvViewMode; label: string }>
+            ).map((opt) => {
+              const active = (tvState?.mode ?? 'lyrics') === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => handleModeChange(opt.id)}
+                  aria-pressed={active}
+                  className={`rounded-full px-2 py-1.5 text-[12px] font-semibold transition-colors ${
+                    active
+                      ? 'bg-[var(--am-accent)] text-white shadow-sm'
+                      : 'text-[var(--ex-text-2)] hover:text-[var(--ex-text)]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {(tvState?.mode ?? 'lyrics') === 'video' && (
+            <div className="flex items-center justify-between gap-2 rounded-[14px] bg-[var(--am-surface)] px-3 py-2">
+              <span className="text-[12.5px] font-medium text-[var(--ex-text-2)]">Formato de video</span>
+              <div className="grid grid-cols-2 gap-1 rounded-full bg-[var(--am-surface-hover)] p-0.5">
+                {(['1:1', '16:9'] as TvVideoAspect[]).map((asp) => (
+                  <button
+                    key={asp}
+                    type="button"
+                    onClick={() => {
+                      haptic(8);
+                      sendCommand({ type: 'CMD_SET_VIDEO_ASPECT', aspect: asp });
+                    }}
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition-colors ${
+                      tvVideoAspect === asp
+                        ? 'bg-[var(--am-accent)] text-white'
+                        : 'text-[var(--ex-text-2)] hover:text-[var(--ex-text)]'
+                    }`}
+                  >
+                    {asp}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              haptic(8);
+              sendCommand({ type: 'CMD_SET_MOTION_ART', enabled: !tvMotionArt });
+            }}
+            className={`${rowBtn} justify-between text-[13px] font-medium text-[var(--ex-text)]`}
+          >
+            <span>Carátulas animadas en TV</span>
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
+                tvMotionArt
+                  ? 'bg-[var(--am-accent-soft)] text-[var(--am-accent)]'
+                  : 'bg-[var(--am-surface)] text-[var(--ex-text-3)]'
+              }`}
+            >
+              {tvMotionArt ? 'ON' : 'OFF'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => sendCommand({ type: 'CMD_SHOW_QR', open: !tvQrOpen })}
+            className={`${rowBtn} justify-between text-[13px] font-medium text-[var(--ex-text)]`}
+          >
+            <span className="flex items-center gap-2.5">
+              <QrCode className="h-4 w-4 text-[var(--ex-text-2)]" strokeWidth={1.9} />
+              <span>Mostrar QR de la sala</span>
+            </span>
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
+                tvQrOpen
+                  ? 'bg-[var(--am-accent-soft)] text-[var(--am-accent)]'
+                  : 'bg-[var(--am-surface)] text-[var(--ex-text-3)]'
+              }`}
+            >
+              {tvQrOpen ? 'Visible' : 'Oculto'}
+            </span>
+          </button>
+
+          <div className="mx-2 h-px bg-[var(--am-border)]" />
+
+          <button
+            type="button"
+            onClick={() => {
+              haptic(10);
+              resumeFromTv();
+              onClose();
+            }}
+            className={`${rowBtn} text-[13px] font-medium text-[var(--ex-text)]`}
+          >
+            <Smartphone className="h-4 w-4 text-[var(--ex-text-2)]" strokeWidth={1.9} />
+            <span>Retomar en este dispositivo</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              haptic(12);
+              void disconnectAndCloseRoom();
+              showToast({ message: 'Sala de TV cerrada' });
+              onClose();
+            }}
+            className={`${rowBtn} text-[13px] font-medium text-[#ff8a94] hover:bg-[rgba(255,105,120,0.10)]`}
+          >
+            <Power className="h-4 w-4" strokeWidth={2} />
+            <span>Desconectar y cerrar sala</span>
+          </button>
+        </div>
+      ) : view === 'pair' ? (
+        /* ── Conectar por /tv ─────────────────────────────────────────── */
+        <div className="space-y-2.5 pb-1">
+          <div className="flex items-center gap-1.5 px-1">
+            <button
+              type="button"
+              onClick={() => {
+                cancelPendingApproval();
+                clearError();
+                stopScanner();
+                setView('main');
+              }}
+              className="flex h-8 items-center gap-0.5 rounded-full px-1.5 text-[12.5px] font-medium text-[var(--ex-text-2)] transition-colors hover:bg-[var(--am-surface-hover)] hover:text-[var(--ex-text)]"
+            >
+              <ChevronLeft className="h-4 w-4" strokeWidth={2} />
+              <span>Volver</span>
+            </button>
+            <h4 className="text-[14px] font-bold text-[var(--ex-text)]">Conectar por /tv</h4>
+          </div>
+
+          {savedTvs.length > 0 && (
+            <div className="space-y-1">
+              <p className="px-2 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--ex-text-3)]">
+                TVs guardadas
+              </p>
+              {savedTvs.slice(0, 3).map((tv) => (
+                <div
+                  key={tv.roomId}
+                  className="flex items-center justify-between gap-2 rounded-[14px] bg-[var(--am-surface)] px-3 py-2"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Tv className="h-4 w-4 shrink-0 text-[var(--ex-gold)]" strokeWidth={1.9} />
+                    <span className="truncate text-[12.5px] font-semibold text-[var(--ex-text)]">
+                      {tv.roomName}
+                    </span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        connectToRoom({
+                          roomId: tv.roomId,
+                          roomName: tv.roomName,
+                          deviceToken: tv.deviceToken,
+                        });
+                        onClose();
+                      }}
+                      className="rounded-full bg-[var(--am-accent)] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[var(--am-accent-hover)]"
                     >
                       Conectar
                     </button>
-                  </div>
-
-                  {waitingApproval && (
-                    <div className="flex items-center gap-2 pt-0.5 text-[12px] text-white/80">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#fa243c]" strokeWidth={2.2} />
-                      <span>Esperando aprobación en la TV...</span>
-                    </div>
-                  )}
-
-                  {(pendingCodeError || error) && (
-                    <p className="text-[11.5px] text-[#ff7588]">{pendingCodeError || error}</p>
-                  )}
-                </form>
-
-                {/* Scan QR */}
-                {scannerOpen ? (
-                  <div className="space-y-2 rounded-[12px] bg-black/50 p-2">
-                    {!scannerHint ? (
-                      <video
-                        ref={videoRef}
-                        playsInline
-                        muted
-                        className="aspect-square w-full rounded-xl object-cover"
-                      />
-                    ) : (
-                      <p className="px-1 py-2 text-center text-[12px] text-white/75">{scannerHint}</p>
-                    )}
                     <button
                       type="button"
-                      onClick={stopScanner}
-                      className="flex h-8 w-full items-center justify-center rounded-lg bg-white/12 text-[12px] font-semibold text-white hover:bg-white/20"
+                      onClick={() => forgetSavedTv(tv.roomId)}
+                      aria-label={`Olvidar ${tv.roomName}`}
+                      className="flex h-6 w-6 items-center justify-center rounded-full text-[var(--ex-text-3)] hover:bg-[var(--am-surface-hover)] hover:text-[var(--ex-text)]"
                     >
-                      Cerrar escáner
+                      <X className="h-3.5 w-3.5" strokeWidth={2} />
                     </button>
                   </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => void handleOpenScanner()}
-                    className="flex h-9 w-full items-center justify-center gap-2 rounded-[11px] border border-white/14 bg-white/[0.08] text-[12.5px] font-semibold text-white transition-colors hover:bg-white/14"
-                  >
-                    <Camera className="h-4 w-4 text-white/85" strokeWidth={1.9} />
-                    <span>Escanear QR</span>
-                  </button>
-                )}
+                </div>
+              ))}
+            </div>
+          )}
 
-                <p className="px-1 pt-0.5 text-[11px] leading-snug text-white/48">
-                  En tu Xiaomi TV Stick abre:{' '}
-                  <span className="font-mono text-white/72">{tvPageUrl}</span>{' '}
-                  <span className="whitespace-nowrap">(recomendado en TV Bro).</span>
-                </p>
-              </div>
-            ) : (
-              /* ════════════════════════════════════════════════════════════
-                 SCREEN 1 — Default Salida de audio (disconnected)
-                 ════════════════════════════════════════════════════════════ */
-              <div>
-                <p className="px-2.5 pb-1.5 pt-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-white/50">
-                  Salida de audio
-                </p>
+          <form onSubmit={handlePairSubmit} className="space-y-2 rounded-[16px] bg-[var(--am-surface)] p-3">
+            <label
+              htmlFor="tv-pair-code-input"
+              className="block text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--ex-text-3)]"
+            >
+              Código único (8 caracteres · vence en 5 min)
+            </label>
+            <div className="flex gap-1.5">
+              <input
+                id="tv-pair-code-input"
+                type="text"
+                value={codeInput}
+                disabled={waitingApproval}
+                onChange={(e) => {
+                  clearError();
+                  setCodeInput(formatPairCodeClient(e.target.value));
+                }}
+                placeholder="K7M9-P4X2"
+                autoCapitalize="characters"
+                autoCorrect="off"
+                spellCheck={false}
+                className="h-10 min-w-0 flex-1 rounded-xl border border-[var(--am-border-strong)] bg-[var(--am-surface)] px-3 text-center font-mono text-[15px] font-bold tracking-[0.14em] text-[var(--ex-text)] placeholder:text-[var(--ex-text-3)] focus:border-[var(--am-accent)] focus:outline-none disabled:opacity-50"
+              />
+              <button
+                type="submit"
+                disabled={waitingApproval || codeInput.replace(/[^A-Z0-9]/gi, '').length < 8}
+                className="flex h-10 shrink-0 items-center justify-center rounded-xl bg-[var(--am-accent)] px-3.5 text-[12.5px] font-semibold text-white transition-opacity hover:bg-[var(--am-accent-hover)] disabled:opacity-45"
+              >
+                Conectar
+              </button>
+            </div>
 
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="flex w-full items-center justify-between gap-2.5 rounded-[11px] bg-white/12 px-2.5 py-2 text-left text-[13px] font-semibold text-white"
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Volume2 className="h-4 w-4 text-white" strokeWidth={2} />
-                    <span>Este dispositivo</span>
-                  </span>
-                  <Check className="h-4 w-4 text-[#fa243c]" strokeWidth={2.6} />
-                </button>
-
-                <div className="my-1.5 h-px bg-white/10" />
-
-                <button
-                  type="button"
-                  disabled={castLaunching}
-                  onClick={handleCastClick}
-                  className="flex w-full items-start gap-2.5 rounded-[11px] px-2.5 py-2 text-left transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-55"
-                >
-                  {castLaunching ? (
-                    <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-white/80" strokeWidth={2} />
-                  ) : (
-                    <Cast className="mt-0.5 h-4 w-4 shrink-0 text-white/85" strokeWidth={1.9} />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[13px] font-semibold text-white">Transmitir a TV</p>
-                    <p className="text-[11px] text-white/55">
-                      {(() => {
-                        const env = getCastEnvironmentStatus();
-                        if (castAvailable && env === 'available') {
-                          return 'Buscar Xiaomi TV Stick / Chromecast';
-                        }
-                        if (env === 'iframe' || env === 'insecure') {
-                          return 'Requiere pestaña nueva con HTTPS';
-                        }
-                        return 'Chrome / Edge o usa /tv abajo';
-                      })()}
-                    </p>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    clearError();
-                    setView('pair');
-                  }}
-                  className="flex w-full items-center gap-2.5 rounded-[11px] px-2.5 py-2 text-left transition-colors hover:bg-white/10"
-                >
-                  <Tv className="h-4 w-4 shrink-0 text-white/85" strokeWidth={1.9} />
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[13px] font-semibold text-white">Conectar por /tv</p>
-                    <p className="text-[11px] text-white/55">Código único o escanear QR</p>
-                  </div>
-                  <ChevronRight className="h-4 w-4 shrink-0 text-white/40" strokeWidth={2} />
-                </button>
-
-                {error && (
-                  <p className="mt-1 px-2.5 text-[11px] text-[#ff7588]">{error}</p>
-                )}
-
-                <div className="my-1.5 h-px bg-white/10" />
-
-                <a
-                  href={typeof window !== 'undefined' ? window.location.href : '#'}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={onClose}
-                  className="flex items-center gap-2.5 rounded-[11px] px-2.5 py-2 text-[12.5px] font-medium text-white/70 transition-colors hover:bg-white/10 hover:text-white"
-                >
-                  <ExternalLink className="h-4 w-4" strokeWidth={1.9} />
-                  <span>Abrir en nueva pestaña</span>
-                </a>
+            {waitingApproval && (
+              <div className="flex items-center gap-2 pt-0.5 text-[12px] text-[var(--ex-text-2)]">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--am-accent)]" strokeWidth={2.2} />
+                <span>Esperando aprobación en la TV...</span>
               </div>
             )}
-          </GlassCard>
-        </motion.div>
+
+            {(pendingCodeError || error) && (
+              <p className="text-[11.5px] text-[#ff8a94]">{pendingCodeError || error}</p>
+            )}
+          </form>
+
+          {scannerOpen ? (
+            <div className="space-y-2 rounded-[16px] bg-[var(--am-surface)] p-2">
+              {!scannerHint ? (
+                <video ref={videoRef} playsInline muted className="aspect-square w-full rounded-xl object-cover" />
+              ) : (
+                <p className="px-1 py-2 text-center text-[12px] text-[var(--ex-text-2)]">{scannerHint}</p>
+              )}
+              <button
+                type="button"
+                onClick={stopScanner}
+                className="flex h-9 w-full items-center justify-center rounded-lg bg-[var(--am-surface-hover)] text-[12px] font-semibold text-[var(--ex-text)]"
+              >
+                Cerrar escáner
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void handleOpenScanner()}
+              className="flex h-10 w-full items-center justify-center gap-2 rounded-[14px] border border-[var(--ex-border)] bg-[var(--am-surface)] text-[12.5px] font-semibold text-[var(--ex-text)] transition-colors hover:bg-[var(--am-surface-hover)]"
+            >
+              <Camera className="h-4 w-4" strokeWidth={1.9} />
+              <span>Escanear QR</span>
+            </button>
+          )}
+
+          <p className="px-1 pt-0.5 text-[11px] leading-snug text-[var(--ex-text-3)]">
+            En tu Xiaomi TV Stick abre:{' '}
+            <span className="font-mono text-[var(--ex-text-2)]">{tvPageUrl}</span>{' '}
+            <span className="whitespace-nowrap">(recomendado en TV Bro).</span>
+          </p>
+        </div>
+      ) : (
+        /* ── HERO CARD: this device + other devices ─────────────────── */
+        <div>
+          <p className="px-2 pb-1.5 pt-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--ex-text-3)]">
+            Exhale Connect
+          </p>
+
+          <div
+            className="ex-rim rounded-[18px] border border-[var(--ex-border)] p-3"
+            style={{
+              background:
+                'linear-gradient(160deg, rgba(230,194,122,0.18) 0%, rgba(48,168,132,0.13) 55%, rgba(13,33,27,0.10) 100%)',
+            }}
+          >
+            <div className="flex items-center gap-3">
+              {heroCover}
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[14px] font-bold text-[var(--ex-text)]">
+                  Este dispositivo
+                </p>
+                <p className="mt-0.5 truncate text-[12px] text-[var(--ex-text-2)]">
+                  {currentTrack ? `${currentTrack.title} · ${currentTrack.artist}` : 'Sin reproducción'}
+                </p>
+                <p
+                  className="mt-1 flex items-center gap-1.5 text-[11.5px] font-medium"
+                  style={{ color: isPlaying ? 'var(--ex-emerald-2)' : 'var(--ex-text-3)' }}
+                >
+                  <span
+                    className="inline-block h-1.5 w-1.5 rounded-full"
+                    style={{ background: isPlaying ? 'var(--ex-emerald-2)' : 'var(--ex-text-3)' }}
+                  />
+                  {isPlaying ? '● Reproduciendo' : '● En pausa'}
+                </p>
+              </div>
+              <Check className="h-4 w-4 shrink-0 text-[var(--am-accent)]" strokeWidth={2.6} />
+            </div>
+
+            <HeroVolume
+              value={volume}
+              muted={isMuted}
+              label="Volumen de este dispositivo"
+              onChange={(v) => setVolume(v)}
+              onToggleMute={() => toggleMute()}
+            />
+          </div>
+
+          <p className="px-2 pb-1 pt-3 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--ex-text-3)]">
+            Otros dispositivos
+          </p>
+
+          <button
+            type="button"
+            disabled={castLaunching}
+            onClick={handleCastClick}
+            className={`${rowBtn} disabled:cursor-not-allowed disabled:opacity-55`}
+          >
+            {castLaunching ? (
+              <Loader2 className="h-[18px] w-[18px] shrink-0 animate-spin text-[var(--am-accent)]" strokeWidth={2} />
+            ) : (
+              <Cast className="h-[18px] w-[18px] shrink-0 text-[var(--ex-gold)]" strokeWidth={1.9} />
+            )}
+            <div className="min-w-0 flex-1">
+              <p className="text-[13px] font-semibold text-[var(--ex-text)]">Transmitir a TV</p>
+              <p className="text-[11.5px] text-[var(--ex-text-2)]">
+                {(() => {
+                  const env = getCastEnvironmentStatus();
+                  if (castAvailable && env === 'available') {
+                    return 'Xiaomi TV Stick / Chromecast';
+                  }
+                  if (env === 'iframe' || env === 'insecure') {
+                    return 'Requiere Chrome o Edge con HTTPS';
+                  }
+                  return 'Chrome / Edge o usa /tv abajo';
+                })()}
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              clearError();
+              setView('pair');
+            }}
+            className={rowBtn}
+          >
+            <Tv className="h-[18px] w-[18px] shrink-0 text-[var(--ex-gold)]" strokeWidth={1.9} />
+            <div className="min-w-0 flex-1">
+              <p className="text-[13px] font-semibold text-[var(--ex-text)]">Conectar por /tv</p>
+              <p className="text-[11.5px] text-[var(--ex-text-2)]">Código único o escanear QR</p>
+            </div>
+            <ChevronRight className="h-4 w-4 shrink-0 text-[var(--ex-text-3)]" strokeWidth={2} />
+          </button>
+
+          {error && <p className="mt-1 px-3 text-[11.5px] text-[#ff8a94]">{error}</p>}
+        </div>
       )}
-    </AnimatePresence>
+    </div>
   );
 
-  return usePortal ? <Portal>{popoverContent}</Portal> : popoverContent;
+  return (
+    <LiquidPopover
+      open={open}
+      onClose={onClose}
+      triggerRef={anchorRef}
+      anchor={anchor}
+      placement="cursor"
+      width={340}
+      estHeight={420}
+      mobileSheet
+      role="dialog"
+      testId="audio-output-popover"
+      className="am-audio-output"
+      dataAttrs={{ 'data-audio-output-popover': 'true' }}
+    >
+      {popoverContent}
+    </LiquidPopover>
+  );
 }

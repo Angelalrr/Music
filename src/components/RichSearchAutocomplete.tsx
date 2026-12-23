@@ -5,7 +5,7 @@ import { api } from '../utils/api';
 import { useMusicStore } from '../store/useMusicStore';
 import { Artwork } from './Artwork';
 import { ExplicitBadge } from './ExplicitBadge';
-import { GlassCard } from './liquid-glass';
+import { LiquidPopover } from './ui/LiquidPopover';
 
 interface RichSearchAutocompleteProps {
   query: string;
@@ -13,7 +13,7 @@ interface RichSearchAutocompleteProps {
   onSubmitSearch: (val: string) => void;
   inputRef?: React.RefObject<HTMLInputElement | null>;
   placeholder?: string;
-  variant?: 'sidebar' | 'mobile';
+  variant?: 'sidebar' | 'mobile' | 'hero';
   autoFocus?: boolean;
   onClear?: () => void;
 }
@@ -39,13 +39,11 @@ export function RichSearchAutocomplete({
   const suggestAbortRef = useRef<AbortController | null>(null);
   const searchAbortRef = useRef<AbortController | null>(null);
 
-  const theme = useMusicStore((s) => s.theme);
   const navigate = useMusicStore((s) => s.navigate);
   const playTrack = useMusicStore((s) => s.playTrack);
   const recentSearches = useMusicStore((s) => s.recentSearches);
   const addRecentSearch = useMusicStore((s) => s.addRecentSearch);
   const clearRecentSearches = useMusicStore((s) => s.clearRecentSearches);
-  const isDark = theme === 'dark';
 
   const resolvedInputRef = inputRef ?? localInputRef;
 
@@ -106,16 +104,6 @@ export function RichSearchAutocomplete({
     };
   }, []);
 
-  useEffect(() => {
-    const onOutside = (e: PointerEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener('pointerdown', onOutside);
-    return () => document.removeEventListener('pointerdown', onOutside);
-  }, []);
-
   const trimmed = query.trim();
   const hasRich = Boolean(topArtist || topSongs.length > 0);
   const showEmptyRecents = open && trimmed.length < 2 && recentSearches.length > 0;
@@ -155,13 +143,19 @@ export function RichSearchAutocomplete({
   };
 
   const isMobile = variant === 'mobile';
+  const isHero = variant === 'hero';
+  const isWide = isMobile || isHero;
 
   return (
     <div ref={wrapRef} className="relative w-full">
       <form onSubmit={handleSubmit} className="relative">
         <Search
           className={`pointer-events-none absolute top-1/2 -translate-y-1/2 text-[var(--am-text-tertiary)] ${
-            isMobile ? 'left-3 h-4 w-4' : 'left-2.5 h-3.5 w-3.5'
+            isHero
+              ? 'left-4 h-[18px] w-[18px]'
+              : isMobile
+                ? 'left-3 h-4 w-4'
+                : 'left-2.5 h-3.5 w-3.5'
           }`}
           strokeWidth={2}
         />
@@ -189,9 +183,11 @@ export function RichSearchAutocomplete({
           placeholder={placeholder}
           aria-label="Buscar canciones, álbumes o artistas"
           className={
-            isMobile
-              ? 'h-10 w-full rounded-xl border border-[var(--am-border)] bg-[var(--am-surface)] pl-9 pr-9 text-[15px] text-[var(--am-text)] placeholder:text-[var(--am-text-tertiary)] focus:border-[var(--am-accent)]/70 focus:outline-none focus-visible:outline-none'
-              : 'h-[32px] w-full rounded-lg border border-[var(--am-border)] bg-[var(--am-surface)] pl-8 pr-7 text-[13px] text-[var(--am-text)] placeholder:text-[var(--am-text-tertiary)] transition-colors focus:border-[var(--am-accent)]/70 focus:outline-none focus-visible:outline-none'
+            isHero
+              ? 'h-[46px] w-full rounded-full border border-[var(--am-border-strong)] bg-[var(--am-surface)] pl-12 pr-11 text-[15px] text-[var(--am-text)] placeholder:text-[var(--am-text-tertiary)] transition-colors focus:border-[var(--am-accent)] focus:outline-none focus-visible:outline-none'
+              : isMobile
+                ? 'h-10 w-full rounded-xl border border-[var(--am-border)] bg-[var(--am-surface)] pl-9 pr-9 text-[15px] text-[var(--am-text)] placeholder:text-[var(--am-text-tertiary)] focus:border-[var(--am-accent)]/70 focus:outline-none focus-visible:outline-none'
+                : 'h-[32px] w-full rounded-lg border border-[var(--am-border)] bg-[var(--am-surface)] pl-8 pr-7 text-[13px] text-[var(--am-text)] placeholder:text-[var(--am-text-tertiary)] transition-colors focus:border-[var(--am-accent)]/70 focus:outline-none focus-visible:outline-none'
           }
         />
         {query && (
@@ -207,32 +203,34 @@ export function RichSearchAutocomplete({
             }}
             aria-label="Limpiar búsqueda"
             className={`absolute top-1/2 -translate-y-1/2 rounded-full text-[var(--am-text-tertiary)] hover:text-[var(--am-text)] ${
-              isMobile ? 'right-2.5 p-1' : 'right-2 p-0.5'
+              isHero ? 'right-4 p-1' : isMobile ? 'right-2.5 p-1' : 'right-2 p-0.5'
             }`}
           >
-            <X className={isMobile ? 'h-4 w-4' : 'h-3 w-3'} strokeWidth={2.2} />
+            <X className={isHero ? 'h-[18px] w-[18px]' : isMobile ? 'h-4 w-4' : 'h-3 w-3'} strokeWidth={2.2} />
           </button>
         )}
       </form>
 
-      {(showEmptyRecents || showResults) && (
-        <div
-          style={{ zIndex: 'var(--z-popovers)' }}
-          className={`absolute left-0 right-0 ${isMobile ? 'top-[46px]' : 'top-[38px]'} ${
-            isMobile ? 'w-full' : 'w-[280px]'
-          }`}
-          data-testid={`search-autocomplete-${variant}`}
-        >
-          <GlassCard
-            blur={14}
-            tint={0.94}
-            optics={{
-              tintColor: isDark ? '#1e1e22' : '#ffffff',
-              borderAlpha: isDark ? 0.16 : 0.14,
-              dark: { tintColor: isDark ? '#1e1e22' : '#ffffff', borderAlpha: isDark ? 0.16 : 0.14, tint: 0.94 },
-            }}
-            className="overflow-hidden rounded-2xl border border-black/10 bg-white/95 py-1.5 text-[var(--am-text)] shadow-[0_20px_50px_rgba(0,0,0,0.22)] dark:border-white/[0.14] dark:bg-[#1e1e22]/94 dark:shadow-[0_22px_54px_rgba(0,0,0,0.58)]"
-          >
+      <LiquidPopover
+        open={open && Boolean(showEmptyRecents || showResults)}
+        onClose={() => setOpen(false)}
+        triggerRef={resolvedInputRef}
+        placement="bottom-start"
+        width={
+          open && resolvedInputRef.current
+            ? Math.max(220, Math.min((typeof window !== 'undefined' ? window.innerWidth : 400) - 24, resolvedInputRef.current.getBoundingClientRect().width))
+            : isWide
+              ? 360
+              : 280
+        }
+        estHeight={280}
+        role="listbox"
+        testId={`search-autocomplete-${variant}`}
+        closeOnResize={false}
+        motionPreset="dropdown"
+        className="am-search-autocomplete"
+      >
+        <div>
             {/* Empty + focused: Recent searches */}
             {showEmptyRecents && (
               <div className="px-3 py-2">
@@ -374,9 +372,8 @@ export function RichSearchAutocomplete({
                 )}
               </div>
             )}
-          </GlassCard>
         </div>
-      )}
+      </LiquidPopover>
     </div>
   );
 }

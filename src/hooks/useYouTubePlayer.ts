@@ -7,97 +7,19 @@ import { syncPlaybackClock } from '../utils/playbackClock';
 import {
   cachePlayableVideoId,
   playerController,
-  type YTPlayerInstance,
+  type DirectAudioInstance,
 } from '../utils/playerController';
 import { useTvStore } from '../store/useTvStore';
-import { useMotionArtworkStore } from '../store/useMotionArtworkStore';
-import { isRectVisibleInViewport } from '../utils/motionArtworkHelpers';
 
-declare global {
-  interface Window {
-    YT?: {
-      Player: new (
-        element: HTMLElement | string,
-        config: {
-          width?: number | string;
-          height?: number | string;
-          videoId?: string;
-          playerVars?: Record<string, number | string>;
-          events?: {
-            onReady?: (e: { target: YTPlayerInstance }) => void;
-            onStateChange?: (e: { data: number; target: YTPlayerInstance }) => void;
-            onError?: (e: { data: number; target: YTPlayerInstance }) => void;
-          };
-        }
-      ) => YTPlayerInstance;
-      PlayerState: {
-        UNSTARTED: number;
-        ENDED: number;
-        PLAYING: number;
-        PAUSED: number;
-        BUFFERING: number;
-        CUED: number;
-      };
-    };
-    onYouTubeIframeAPIReady?: () => void;
-  }
+interface Candidate {
+  videoId: string;
 }
 
-let ytApiPromise: Promise<void> | null = null;
-
-function loadYouTubeIframeAPI(): Promise<void> {
-  if (typeof window === 'undefined') return Promise.resolve();
-  if (window.YT?.Player) return Promise.resolve();
-  if (ytApiPromise) return ytApiPromise;
-
-  ytApiPromise = new Promise((resolve) => {
-    const prev = window.onYouTubeIframeAPIReady;
-    window.onYouTubeIframeAPIReady = () => {
-      if (typeof prev === 'function') prev();
-      resolve();
-    };
-    const existing = document.querySelector('script[src="https://www.youtube.com/iframe_api"]');
-    if (!existing) {
-      const script = document.createElement('script');
-      script.src = 'https://www.youtube.com/iframe_api';
-      script.async = true;
-      document.head.appendChild(script);
-    }
-  });
-  return ytApiPromise;
-}
-
-function getOrCreateMount(): HTMLElement {
-  let mount = document.getElementById('yt-mount');
-  if (!mount) {
-    mount = document.createElement('div');
-    mount.id = 'yt-mount';
-    const inner = document.createElement('div');
-    inner.id = 'yt-player-host';
-    mount.appendChild(inner);
-    document.body.appendChild(mount);
-  } else if (!document.getElementById('yt-player-host')) {
-    const inner = document.createElement('div');
-    inner.id = 'yt-player-host';
-    mount.appendChild(inner);
-  }
-  return mount;
-}
-
-function applyIframeAttributes(player: YTPlayerInstance | null): void {
-  if (!player) return;
-  try {
-    const iframe = player.getIframe();
-    if (!iframe) return;
-    iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
-    iframe.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture');
-  } catch {
-    // Ignore cross-origin sandbox restriction
-  }
-}
-
+// Direct-audio engine: one hidden <audio> element streams from /api/stream/:id.
+// The hook keeps its original name and store contract so the rest of the app
+// does not change.
 export function useYouTubePlayer(opts?: { manageMount?: boolean }) {
-  const manageMount = opts?.manageMount !== false;
+  void opts;
   const initializedRef = useRef(false);
   const triedIdsRef = useRef<Set<string>>(new Set());
   const candidatesRef = useRef<string[]>([]);
@@ -112,14 +34,10 @@ export function useYouTubePlayer(opts?: { manageMount?: boolean }) {
   const currentTrack = useMusicStore((s) => s.currentTrack);
   const volume = useMusicStore((s) => s.volume);
   const isMuted = useMusicStore((s) => s.isMuted);
-  const videoMode = useMusicStore((s) => s.videoMode);
-  const nowPlayingOpen = useMusicStore((s) => s.nowPlayingOpen);
-  const nowPlayingTab = useMusicStore((s) => s.nowPlayingTab);
-  const modalOpen = useMusicStore((s) => Boolean(s.modal));
 
   masterVolumeRef.current = volume;
 
-  // Stable refs so YT.Player callbacks never capture stale closures
+  // Stable refs so media callbacks never capture stale closures
   const currentTrackRef = useRef(currentTrack);
   currentTrackRef.current = currentTrack;
 
@@ -159,25 +77,25 @@ export function useYouTubePlayer(opts?: { manageMount?: boolean }) {
     }
   }, [currentTrack]);
 
-  // Keep imperative failover handler up to date via ref
-  onErrorRef.current = (errorCode: number) => {
+  // Warm the server-side direct resolution of the next queued track.
+  useEffect(() => {
+    const q = queueRef.current;
+    const idx = currentIndexRef.current;
+    const next = idx >= 0 && idx + 1 < q.length ? q[idx + 1] : null;
+    const nextId = next && isValidYoutubeVideoId(next.videoId) ? next.videoId : '';
+    if (nextId) {
+      void fetch(`/api/resolve/${encodeURIComponent(nextId)}`, { method: 'GET' }).catch(() => {});
+    }
+  }, [currentTrack]);
+
+  // Failover handler: try alternative videoIds when the direct stream fails
+  onErrorRef.current = (_errorCode: number) => {
     if (useTvStore.getState().status === 'connected') return;
     const store = useMusicStore.getState();
     const track = currentTrackRef.current;
     const failedId = store.activeVideoId || track?.videoId || '';
 
-    console.warn(`[yt-player] error code=${errorCode} videoId=${failedId} title="${track?.title ?? ''}"`);
-
-    if (errorCode === 153) {
-      store.setBuffering(false);
-      store.setPlaying(false);
-      store.showToast({
-        message: 'Error 153: abre la app en una pestaña nueva para que YouTube reciba el Referer',
-        actionLabel: 'Abrir en nueva pestaña',
-        actionUrl: window.location.href,
-      });
-      return;
-    }
+    console.warn(`[audio-player] error videoId=${failedId} title="${track?.title ?? ''}"`);
 
     if (!track || failoverInFlightRef.current) return;
     if (failedId) triedIdsRef.current.add(failedId);
@@ -198,8 +116,8 @@ export function useYouTubePlayer(opts?: { manageMount?: boolean }) {
           const excludeArr = Array.from(triedIdsRef.current);
           const res = await api.resolveAlt(track.artist, track.title, excludeArr);
           const fresh = res.alternatives
-            .map((a) => a.videoId)
-            .filter((id) => isValidYoutubeVideoId(id) && !triedIdsRef.current.has(id));
+            .map((a: Candidate) => a.videoId)
+            .filter((id: string) => isValidYoutubeVideoId(id) && !triedIdsRef.current.has(id));
           candidatesRef.current = [...candidatesRef.current, ...fresh];
           nextId = fresh[0];
         }
@@ -246,152 +164,147 @@ export function useYouTubePlayer(opts?: { manageMount?: boolean }) {
     void tryNextCandidate();
   };
 
-  // Mount singleton YouTube player ONCE (StrictMode-safe; never destroyed on re-renders)
+  // Create the single audio element ONCE (StrictMode-safe; never recreated)
   useEffect(() => {
     if (initializedRef.current || playerController.isInitialized()) return;
     initializedRef.current = true;
     playerController.markInitialized();
-    getOrCreateMount();
+    if (typeof Audio === 'undefined') return;
 
-    void loadYouTubeIframeAPI().then(() => {
-      if (!window.YT?.Player || playerController.getInstance()) return;
-      const host = document.getElementById('yt-player-host');
-      if (!host) return;
+    const audio = new Audio();
+    audio.preload = 'auto';
+    audio.setAttribute('playsinline', '');
+    audio.dataset.chordAudio = 'true';
 
-      const playerVars: Record<string, number | string> = {
-        autoplay: 0,
-        controls: 0,
-        disablekb: 1,
-        fs: 0,
-        iv_load_policy: 3,
-        rel: 0,
-        modestbranding: 1,
-        playsinline: 1,
-        enablejsapi: 1,
-      };
-      if (window.location.protocol.startsWith('http')) {
-        playerVars.origin = window.location.origin;
+    const instance = audio as unknown as DirectAudioInstance;
+    playerController.attach(instance);
+
+    const st0 = useMusicStore.getState();
+    playerController.setVolume(st0.volume, st0.isMuted);
+
+    const onLoadedMetadata = () => {
+      const st = useMusicStore.getState();
+      const q = playerController.consumeQueuedStart();
+      try {
+        if (audio.readyState >= 1 && q.startSeconds > 0) {
+          const maxSec = Number.isFinite(audio.duration) && audio.duration > 0 ? Math.max(0, audio.duration - 0.25) : q.startSeconds;
+          audio.currentTime = Math.min(q.startSeconds, maxSec);
+        }
+      } catch {
+        // Ignore seek-before-ready race
+      }
+      if (Number.isFinite(audio.duration) && audio.duration > 0) {
+        st.setProgress(audio.currentTime || 0, audio.duration);
+      }
+      if (q.autoPlay) {
+        const p = audio.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      }
+    };
+
+    const onPlaying = () => {
+      const st = useMusicStore.getState();
+      consecutiveSkipsRef.current = 0;
+      failoverInFlightRef.current = false;
+      playerController.setUserPaused(false);
+      st.setBuffering(false);
+      st.setPlaying(true);
+
+      const track = currentTrackRef.current;
+      const liveId = st.activeVideoId;
+      if (track && liveId && isValidYoutubeVideoId(liveId)) {
+        cachePlayableVideoId(track.artist, track.title, liveId);
       }
 
-      const instance = new window.YT.Player(host, {
-        width: '100%',
-        height: '100%',
-        playerVars,
-        events: {
-          onReady: (e) => {
-            playerController.attach(e.target);
-            applyIframeAttributes(e.target);
+      const cur = playerController.getCurrentTime();
+      const dur = playerController.getDuration();
+      syncPlaybackClock(cur, true);
+      if (dur > 0) st.setProgress(cur, dur);
 
-            const st = useMusicStore.getState();
-            playerController.setVolume(st.volume, st.isMuted);
+      // Smooth Fade-in from 0 -> masterVolume over ~1.8s when starting a track
+      const fadeKey = liveId || track?.videoId || '';
+      if (
+        fadeKey &&
+        st.fadeEnabled &&
+        !st.isMuted &&
+        cur < 2.2 &&
+        fadeInDoneForIdRef.current !== fadeKey
+      ) {
+        fadeInDoneForIdRef.current = fadeKey;
+        playerController.animateVolume(0, masterVolumeRef.current, 1800, st.isMuted);
+      } else if (!playerController.isAnimatingVolume()) {
+        playerController.setVolume(masterVolumeRef.current, st.isMuted);
+      }
+    };
 
-            const pending = playerController.consumePendingLoad();
-            if (pending && isValidYoutubeVideoId(pending.videoId)) {
-              playerController.load(pending.videoId, pending.startSeconds, pending.autoPlay);
-            } else if (st.activeVideoId && isValidYoutubeVideoId(st.activeVideoId)) {
-              playerController.load(st.activeVideoId, 0, st.isPlaying);
-            }
-          },
-          onStateChange: (e) => {
-            const YTState = window.YT?.PlayerState;
-            if (!YTState) return;
-            const st = useMusicStore.getState();
-            const code = e.data;
+    const onWaiting = () => {
+      useMusicStore.getState().setBuffering(true);
+    };
 
-            if (code === YTState.PLAYING) {
-              consecutiveSkipsRef.current = 0;
-              failoverInFlightRef.current = false;
-              playerController.setUserPaused(false);
-              st.setBuffering(false);
-              st.setPlaying(true);
+    const onPause = () => {
+      if (audio.ended) return;
+      if (playerController.isInLoadingLock()) return;
+      const st = useMusicStore.getState();
+      const cur = playerController.getCurrentTime();
+      syncPlaybackClock(cur, false);
+      st.setBuffering(false);
+      st.setPlaying(false);
+    };
 
-              const track = currentTrackRef.current;
-              const liveId = st.activeVideoId;
-              if (track && liveId && isValidYoutubeVideoId(liveId)) {
-                cachePlayableVideoId(track.artist, track.title, liveId);
-              }
+    const onEnded = () => {
+      const st = useMusicStore.getState();
+      const liveTrack = currentTrackRef.current;
+      const liveKey = liveTrack
+        ? liveTrack.queueUid || liveTrack.videoId || `${liveTrack.artist}|${liveTrack.title}`
+        : '';
+      if (liveTrack && liveKey && completedPlayForKeyRef.current !== liveKey) {
+        completedPlayForKeyRef.current = liveKey;
+        useTasteProfile.getState().recordCompletedPlay(liveTrack);
+      }
+      syncPlaybackClock(0, false);
+      st.setBuffering(false);
+      void queueRef.current;
+      void currentIndexRef.current;
+      onNextRef.current();
+    };
 
-              const cur = playerController.getCurrentTime();
-              const dur = playerController.getDuration();
-              syncPlaybackClock(cur, true);
-              if (dur > 0) st.setProgress(cur, dur);
+    const onError = () => {
+      // MEDIA_ERR_ABORTED (1) happens on normal track switches.
+      const code = audio.error?.code ?? 2;
+      if (code === 1) return;
+      onErrorRef.current(code);
+    };
 
-              // Smooth Fade-in from 0 -> masterVolume over ~1.8s when starting a track
-              const fadeKey = liveId || track?.videoId || '';
-              if (
-                fadeKey &&
-                st.fadeEnabled &&
-                !st.isMuted &&
-                cur < 2.2 &&
-                fadeInDoneForIdRef.current !== fadeKey
-              ) {
-                fadeInDoneForIdRef.current = fadeKey;
-                playerController.animateVolume(0, masterVolumeRef.current, 1800, st.isMuted);
-              } else if (!playerController.isAnimatingVolume()) {
-                playerController.setVolume(masterVolumeRef.current, st.isMuted);
-              }
-              return;
-            }
+    audio.addEventListener('loadedmetadata', onLoadedMetadata);
+    audio.addEventListener('playing', onPlaying);
+    audio.addEventListener('waiting', onWaiting);
+    audio.addEventListener('stalled', onWaiting);
+    audio.addEventListener('pause', onPause);
+    audio.addEventListener('ended', onEnded);
+    audio.addEventListener('error', onError);
 
-            if (code === YTState.BUFFERING) {
-              // Keep UI visually playing while buffering so playback never looks paused
-              st.setBuffering(true);
-              return;
-            }
+    // Resume a pending load if one was queued before the element existed
+    const pending = playerController.consumePendingLoad();
+    if (pending && isValidYoutubeVideoId(pending.videoId)) {
+      playerController.load(pending.videoId, pending.startSeconds, pending.autoPlay);
+    } else if (st0.activeVideoId && isValidYoutubeVideoId(st0.activeVideoId)) {
+      playerController.load(st0.activeVideoId, 0, st0.isPlaying);
+    }
 
-            if (code === YTState.PAUSED || code === YTState.UNSTARTED) {
-              // Ignore spurious transient PAUSED / UNSTARTED events during load lock or non-user pause
-              if (playerController.isInLoadingLock()) {
-                return;
-              }
-              if (code === YTState.UNSTARTED && !playerController.isUserPaused()) {
-                return;
-              }
-              if (!playerController.isUserPaused()) {
-                // Only honor pause if player truly stopped outside loading lock
-                const cur = playerController.getCurrentTime();
-                syncPlaybackClock(cur, false);
-                st.setBuffering(false);
-                st.setPlaying(false);
-                return;
-              }
-              const cur = playerController.getCurrentTime();
-              syncPlaybackClock(cur, false);
-              st.setBuffering(false);
-              st.setPlaying(false);
-              return;
-            }
-
-            if (code === YTState.ENDED) {
-              const liveTrack = currentTrackRef.current;
-              const liveKey = liveTrack
-                ? liveTrack.queueUid || liveTrack.videoId || `${liveTrack.artist}|${liveTrack.title}`
-                : '';
-              if (liveTrack && liveKey && completedPlayForKeyRef.current !== liveKey) {
-                completedPlayForKeyRef.current = liveKey;
-                useTasteProfile.getState().recordCompletedPlay(liveTrack);
-              }
-              syncPlaybackClock(0, false);
-              st.setBuffering(false);
-              // Read live store order via ref so manual queue reorders are ALWAYS respected
-              void queueRef.current;
-              void currentIndexRef.current;
-              onNextRef.current();
-            }
-          },
-          onError: (e) => {
-            const code = Number(e.data);
-            if ([2, 5, 100, 101, 150, 153].includes(code)) {
-              onErrorRef.current(code);
-            } else {
-              console.warn(`[yt-player] unhandled error code=${code}`);
-            }
-          },
-        },
-      });
-
-      applyIframeAttributes(instance);
-    });
+    return () => {
+      audio.removeEventListener('loadedmetadata', onLoadedMetadata);
+      audio.removeEventListener('playing', onPlaying);
+      audio.removeEventListener('waiting', onWaiting);
+      audio.removeEventListener('stalled', onWaiting);
+      audio.removeEventListener('pause', onPause);
+      audio.removeEventListener('ended', onEnded);
+      audio.removeEventListener('error', onError);
+      try {
+        audio.pause();
+      } catch {
+        // Ignore
+      }
+    };
   }, []);
 
   // Sync volume & mute imperatively only when user adjusts volume/mute (skip local audio when TV controls playback)
@@ -404,7 +317,7 @@ export function useYouTubePlayer(opts?: { manageMount?: boolean }) {
     playerController.setVolume(volume, isMuted);
   }, [volume, isMuted]);
 
-  // Poll ytPlayer.getCurrentTime() every 200ms to anchor { ytTime, perfNow } accurately;
+  // Poll audio.currentTime every 200ms to anchor { ytTime, perfNow } accurately;
   // also orchestrate smooth track fade-out & Sleep Timer final fade-out.
   useEffect(() => {
     let ticks = 0;
@@ -516,111 +429,6 @@ export function useYouTubePlayer(opts?: { manageMount?: boolean }) {
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => document.removeEventListener('visibilitychange', onVisibilityChange);
   }, []);
-
-  // Reposition indestructible #yt-mount without ever detaching or reloading the iframe
-  useEffect(() => {
-    if (!manageMount) return;
-    const mount = document.getElementById('yt-mount');
-    if (!mount) return;
-
-    const parkHidden = () => {
-      mount.classList.remove('yt-mount-square', 'yt-mount-wide');
-      mount.style.position = 'fixed';
-      mount.style.left = '-9999px';
-      mount.style.top = '0px';
-      mount.style.width = '320px';
-      mount.style.height = '200px';
-      mount.style.opacity = '0.001';
-      mount.style.pointerEvents = 'none';
-      mount.style.clipPath = 'none';
-      mount.style.borderRadius = '0px';
-      mount.style.boxShadow = 'none';
-      mount.style.zIndex = '0';
-    };
-
-    const mobileSubPanelOpen =
-      typeof window !== 'undefined' && window.innerWidth <= 960 && nowPlayingTab !== 'none';
-
-    if (!videoMode || !nowPlayingOpen || modalOpen || mobileSubPanelOpen) {
-      // Park #yt-mount FIRST before releasing activeVisualSlot so two decoders never overlap
-      parkHidden();
-      if (!videoMode && useMotionArtworkStore.getState().activeVisualSlot === 'yt-video') {
-        useMotionArtworkStore.getState().setActiveVisualSlot('none');
-      }
-      return;
-    }
-
-    // Claim exclusive yt-video decoder slot FIRST so MotionArtwork unmounts & destroys HLS/video
-    useMotionArtworkStore.getState().setActiveVisualSlot('yt-video');
-
-    let rafId = 0;
-    let cancelled = false;
-    const syncToSlot = () => {
-      if (cancelled) return;
-      if (typeof window !== 'undefined' && window.innerWidth <= 960 && useMusicStore.getState().nowPlayingTab !== 'none') {
-        parkHidden();
-        return;
-      }
-      const slot = document.getElementById('video-slot');
-      if (!slot) {
-        parkHidden();
-        return;
-      }
-      const rect = slot.getBoundingClientRect();
-      if (!isRectVisibleInViewport(rect, window.innerWidth, window.innerHeight)) {
-        parkHidden();
-        return;
-      }
-      mount.classList.remove('yt-mount-wide');
-      mount.classList.add('yt-mount-square');
-      mount.style.position = 'fixed';
-      mount.style.left = `${Math.round(rect.left)}px`;
-      mount.style.top = `${Math.round(rect.top)}px`;
-      mount.style.width = `${Math.round(rect.width)}px`;
-      mount.style.height = `${Math.round(rect.height)}px`;
-      mount.style.opacity = '1';
-      mount.style.pointerEvents = 'none';
-      mount.style.clipPath = 'inset(0 round 12px)';
-      mount.style.borderRadius = '12px';
-      mount.style.boxShadow = '0 24px 60px rgba(0,0,0,0.48)';
-      mount.style.zIndex = 'var(--z-yt-video)';
-    };
-
-    const scheduleSync = () => {
-      cancelAnimationFrame(rafId);
-      rafId = requestAnimationFrame(syncToSlot);
-    };
-
-    // Wait 1 animation frame before revealing #yt-mount so MotionArtwork releases its hardware decoder first
-    const revealRaf = requestAnimationFrame(() => {
-      scheduleSync();
-    });
-
-    const settleTimers = [
-      window.setTimeout(scheduleSync, 60),
-      window.setTimeout(scheduleSync, 240),
-      window.setTimeout(scheduleSync, 460),
-    ];
-
-    window.addEventListener('resize', scheduleSync);
-    window.addEventListener('scroll', scheduleSync, true);
-    window.addEventListener('transitionend', scheduleSync, true);
-
-    const slot = document.getElementById('video-slot');
-    const ro = slot && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleSync) : null;
-    if (ro && slot) ro.observe(slot);
-
-    return () => {
-      cancelled = true;
-      cancelAnimationFrame(revealRaf);
-      cancelAnimationFrame(rafId);
-      settleTimers.forEach((t) => window.clearTimeout(t));
-      window.removeEventListener('resize', scheduleSync);
-      window.removeEventListener('scroll', scheduleSync, true);
-      window.removeEventListener('transitionend', scheduleSync, true);
-      ro?.disconnect();
-    };
-  }, [manageMount, videoMode, nowPlayingOpen, nowPlayingTab, modalOpen]);
 
   // Complete Media Session API integration (direct imperative calls)
   useEffect(() => {

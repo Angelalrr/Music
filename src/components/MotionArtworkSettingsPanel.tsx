@@ -73,7 +73,7 @@ export function MotionArtworkSettingsPanel({
           onChange={(next) => setEnabled(next)}
           label=""
           size="sm"
-          color="#fa243c"
+          color="var(--am-accent)"
         />
       </div>
 
@@ -91,7 +91,7 @@ export function MotionArtworkSettingsPanel({
           onChange={(next) => setTvEnabled(next)}
           label=""
           size="sm"
-          color="#fa243c"
+          color="var(--am-accent)"
         />
       </div>
 
@@ -171,7 +171,7 @@ export function MotionArtworkSettingsPanel({
                     onChange={() => toggleProvider(id)}
                     label=""
                     size="sm"
-                    color="#fa243c"
+                    color="var(--am-accent)"
                   />
                 </div>
               </div>
@@ -306,7 +306,7 @@ export function MotionArtworkSettingsPanel({
             onChange={(next) => setAllowVerticalInSquare(next)}
             label=""
             size="sm"
-            color="#fa243c"
+            color="var(--am-accent)"
           />
         </div>
 

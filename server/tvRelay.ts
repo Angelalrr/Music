@@ -38,6 +38,20 @@ export interface TvPlaybackState {
   needsAudioUnlock: boolean;
   roomName: string;
   qrOpen: boolean;
+  playerStyle?: 'normal' | 'exhale';
+  lyricsOpen?: boolean;
+  immersiveOpen?: boolean;
+  showQueue?: boolean;
+  showClock?: boolean;
+  immersiveParticles?: boolean;
+  motionAspectOrder?: string[];
+  motionProviderOrder?: string[];
+  lyricsSource?: string;
+  lyricsOffset?: number;
+  shuffleMode?: 'off' | 'shuffle' | 'smart';
+  fade?: boolean;
+  sleepTimer?: string;
+  bestPart?: number;
 }
 
 interface PairedDevice {
@@ -194,6 +208,20 @@ function defaultState(roomName: string): TvPlaybackState {
     needsAudioUnlock: false,
     roomName,
     qrOpen: false,
+    playerStyle: 'normal',
+    lyricsOpen: false,
+    immersiveOpen: false,
+    showQueue: false,
+    showClock: false,
+    immersiveParticles: true,
+    motionAspectOrder: [],
+    motionProviderOrder: [],
+    lyricsSource: 'auto',
+    lyricsOffset: 0,
+    shuffleMode: 'off',
+    fade: false,
+    sleepTimer: 'off',
+    bestPart: 0,
   };
 }
 
@@ -251,6 +279,7 @@ export function isValidTvCommand(type: string): boolean {
     type === 'CMD_SET_VIDEO_MODE' ||
     type === 'CMD_SET_VIDEO_ASPECT' ||
     type === 'CMD_SET_MOTION_ART' ||
+    type === 'CMD_SYNC_PREFS' ||
     type === 'CMD_SET_SHUFFLE' ||
     type === 'CMD_SET_REPEAT' ||
     type === 'CMD_SHOW_QR' ||
@@ -754,7 +783,29 @@ export function createTvRelayEngine(): TvRelayEngine {
     }
 
     const sanitizedPayload: Record<string, unknown> = { type };
-    if (type === 'CMD_SEEK') {
+    if (type === 'CMD_SYNC_PREFS') {
+      const raw = msg.prefs && typeof msg.prefs === 'object' ? msg.prefs as Record<string, unknown> : {};
+      const prefs: Record<string, unknown> = {};
+      if (raw.playerStyle === 'normal' || raw.playerStyle === 'exhale') prefs.playerStyle = raw.playerStyle;
+      for (const key of ['lyricsOpen', 'immersiveOpen', 'showQueue', 'showClock', 'immersiveParticles', 'fade'] as const) {
+        if (typeof raw[key] === 'boolean') prefs[key] = raw[key];
+      }
+      if (raw.motionArtEnabled !== undefined) prefs.motionArtEnabled = Boolean(raw.motionArtEnabled);
+      if (raw.videoAspect === '1:1' || raw.videoAspect === '16:9') prefs.videoAspect = raw.videoAspect;
+      if (typeof raw.lyricsSource === 'string') prefs.lyricsSource = raw.lyricsSource.slice(0, 32);
+      if (typeof raw.lyricsOffset === 'number' && Number.isFinite(raw.lyricsOffset)) prefs.lyricsOffset = Math.max(-30, Math.min(30, raw.lyricsOffset));
+      if (raw.shuffleMode === 'off' || raw.shuffleMode === 'shuffle' || raw.shuffleMode === 'smart') prefs.shuffleMode = raw.shuffleMode;
+      if (typeof raw.sleepTimer === 'string') prefs.sleepTimer = raw.sleepTimer.slice(0, 32);
+      if (typeof raw.bestPart === 'number' && Number.isFinite(raw.bestPart)) prefs.bestPart = Math.max(0, raw.bestPart);
+      for (const key of ['motionAspectOrder', 'motionProviderOrder'] as const) {
+        if (Array.isArray(raw[key])) prefs[key] = raw[key].filter((x): x is string => typeof x === 'string').slice(0, 12).map((x) => x.slice(0, 40));
+      }
+      if (typeof raw.volume === 'number' && Number.isFinite(raw.volume)) prefs.volume = Math.max(0, Math.min(100, Math.round(raw.volume)));
+      if (raw.repeat === 'off' || raw.repeat === 'all' || raw.repeat === 'one') prefs.repeat = raw.repeat;
+      if (typeof raw.mode === 'string' && ['lyrics', 'cover', 'video'].includes(raw.mode)) prefs.mode = raw.mode;
+      Object.assign(room.state, prefs);
+      sanitizedPayload.prefs = prefs;
+    } else if (type === 'CMD_SEEK') {
       sanitizedPayload.time = Math.max(0, Number(msg.time) || 0);
     } else if (type === 'CMD_SET_VOLUME') {
       const vol = Math.max(0, Math.min(100, Math.round(Number(msg.volume) || 0)));
@@ -961,6 +1012,20 @@ export function createTvRelayEngine(): TvRelayEngine {
               needsAudioUnlock: Boolean(st.needsAudioUnlock),
               roomName: room.roomName,
               qrOpen: Boolean(st.qrOpen),
+              playerStyle: st.playerStyle === 'exhale' ? 'exhale' : 'normal',
+              lyricsOpen: Boolean(st.lyricsOpen),
+              immersiveOpen: Boolean(st.immersiveOpen),
+              showQueue: Boolean(st.showQueue),
+              showClock: Boolean(st.showClock),
+              immersiveParticles: st.immersiveParticles !== false,
+              motionAspectOrder: Array.isArray(st.motionAspectOrder) ? st.motionAspectOrder.filter((x): x is string => typeof x === 'string').slice(0, 12) : [],
+              motionProviderOrder: Array.isArray(st.motionProviderOrder) ? st.motionProviderOrder.filter((x): x is string => typeof x === 'string').slice(0, 12) : [],
+              lyricsSource: typeof st.lyricsSource === 'string' ? st.lyricsSource.slice(0, 32) : 'auto',
+              lyricsOffset: Number.isFinite(Number(st.lyricsOffset)) ? Math.max(-30, Math.min(30, Number(st.lyricsOffset))) : 0,
+              shuffleMode: st.shuffleMode === 'shuffle' || st.shuffleMode === 'smart' ? st.shuffleMode : 'off',
+              fade: Boolean(st.fade),
+              sleepTimer: typeof st.sleepTimer === 'string' ? st.sleepTimer.slice(0, 32) : 'off',
+              bestPart: Number.isFinite(Number(st.bestPart)) ? Math.max(0, Number(st.bestPart)) : 0,
             };
             broadcastControllers(room, { type: 'TV_STATE', state: room.state });
           } else if (msg.type === 'tv:pair_decision') {

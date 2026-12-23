@@ -15,7 +15,7 @@ const AVATAR_GRADIENTS: Array<[string, string]> = [
   ['#f97316', '#c2410c'],
   ['#8b5cf6', '#6d28d9'],
   ['#10b981', '#047857'],
-  ['#fa243c', '#9f1239'],
+  ['var(--am-accent)', '#9f1239'],
   ['#06b6d4', '#0e7490'],
 ];
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import {
   Home,
   Library,
@@ -10,6 +10,7 @@ import {
   Sun,
 } from 'lucide-react';
 import { useMusicStore } from '../store/useMusicStore';
+import { useSearchQuery } from '../store/useSearchQuery';
 import { haptic } from '../utils/haptics';
 import { PlaylistCover } from './PlaylistCover';
 import { RichSearchAutocomplete } from './RichSearchAutocomplete';
@@ -43,13 +44,14 @@ export function Sidebar({ searchInputRef }: SidebarProps) {
   const openModal = useMusicStore((s) => s.openModal);
   const addRecentSearch = useMusicStore((s) => s.addRecentSearch);
 
-  const [query, setQuery] = useState(route.name === 'explore' ? route.query ?? '' : '');
+  const query = useSearchQuery((s) => s.query);
+  const setQuery = useSearchQuery((s) => s.setQuery);
 
   useEffect(() => {
     if (route.name === 'explore' && typeof route.query === 'string') {
       setQuery(route.query);
     }
-  }, [route]);
+  }, [route, setQuery]);
 
   const activeMainId: MainNavId =
     route.name === 'explore'
@@ -80,7 +82,7 @@ export function Sidebar({ searchInputRef }: SidebarProps) {
   };
 
   return (
-    <aside className="hidden h-full w-[256px] shrink-0 flex-col border-r border-[var(--am-border)] bg-[var(--am-sidebar)] md:flex">
+    <aside className="ex-glass m-2.5 mr-0 hidden h-[calc(100%-20px)] w-[256px] shrink-0 flex-col rounded-[22px] border md:flex">
       {/* Brand mark */}
       <div className="flex items-center gap-2.5 px-5 pb-3 pt-5">
         <button
@@ -90,20 +92,21 @@ export function Sidebar({ searchInputRef }: SidebarProps) {
         >
           <span
             aria-hidden="true"
-            className="flex h-6 w-6 items-center justify-center rounded-[6px] bg-gradient-to-br from-[#ff4f64] to-[#fa243c] text-white shadow-sm"
+            className="flex h-7 w-7 items-center justify-center rounded-[9px] text-[#071310] shadow-[inset_0_1px_0_rgba(255,245,220,0.55),0_6px_18px_rgba(230,194,122,0.25)]"
+            style={{ background: 'linear-gradient(145deg, var(--ex-gold-hover), var(--ex-gold))' }}
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <path d="M19.5 3.2v12.1a3.2 3.2 0 1 1-1.7-2.8V7.1l-9.3 2v8.2a3.2 3.2 0 1 1-1.7-2.8V6.8c0-.8.5-1.5 1.3-1.7l10.2-2.2c.7-.1 1.2.1 1.2.3Z" />
             </svg>
           </span>
-          <span className="text-[19px] font-bold tracking-[-0.03em] text-[var(--am-text)]">
+          <span className="text-[20px] font-bold tracking-[-0.03em] text-[var(--ex-text)]">
             Music
           </span>
         </button>
       </div>
 
       {/* Live Rich Search Autocomplete */}
-      <div className="relative px-3.5 pb-3.5">
+      <div className="relative px-3 pb-3">
         <RichSearchAutocomplete
           query={query}
           onQueryChange={setQuery}
@@ -166,29 +169,25 @@ export function Sidebar({ searchInputRef }: SidebarProps) {
           })}
         </div>
 
-        {/* User Playlists Quick Access */}
-        <div className="mt-6">
-          <div className="mb-1.5 flex items-center justify-between px-2.5">
-            <h3 className="text-[11px] font-semibold tracking-[0.02em] text-[var(--am-text-tertiary)]">
-              Playlists
-            </h3>
-            <button
-              type="button"
-              onClick={() => openModal({ type: 'create-playlist' })}
-              aria-label="Crear nueva playlist"
-              className="flex h-5 w-5 items-center justify-center rounded-md text-[var(--am-text-tertiary)] transition-colors hover:bg-[var(--am-surface-hover)] hover:text-[var(--am-accent)]"
-            >
-              <Plus className="h-3.5 w-3.5" strokeWidth={2.2} />
-            </button>
-          </div>
+        {/* User Playlists Quick Access (only when playlists exist — no empty list boxes) */}
+        {userPlaylists.length > 0 && (
+          <div className="mt-6">
+            <div className="mb-1.5 flex items-center justify-between px-2.5">
+              <h3 className="text-[11px] font-semibold tracking-[0.02em] text-[var(--am-text-tertiary)]">
+                Playlists
+              </h3>
+              <button
+                type="button"
+                onClick={() => openModal({ type: 'create-playlist' })}
+                aria-label="Crear nueva playlist"
+                className="flex h-5 w-5 items-center justify-center rounded-md text-[var(--am-text-tertiary)] transition-colors hover:bg-[var(--am-surface-hover)] hover:text-[var(--am-accent)]"
+              >
+                <Plus className="h-3.5 w-3.5" strokeWidth={2.2} />
+              </button>
+            </div>
 
-          <div className="space-y-0.5">
-            {userPlaylists.length === 0 ? (
-              <p className="px-2.5 py-2 text-[12px] text-[var(--am-text-tertiary)]">
-                Sin playlists todavía
-              </p>
-            ) : (
-              userPlaylists.map((pl) => {
+            <div className="space-y-0.5">
+              {userPlaylists.map((pl) => {
                 const active = route.name === 'user-playlist' && route.id === pl.id;
                 return (
                   <button
@@ -210,14 +209,25 @@ export function Sidebar({ searchInputRef }: SidebarProps) {
                     <span className="truncate">{pl.name}</span>
                   </button>
                 );
-              })
-            )}
+              })}
+            </div>
           </div>
-        </div>
+        )}
       </nav>
 
       {/* Footer */}
       <div className="border-t border-[var(--am-border)] px-3 py-2.5">
+        <button
+          type="button"
+          onClick={() => openModal({ type: 'settings' })}
+          aria-label="Ajustes"
+          className="mb-2 flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[12.5px] font-semibold text-[var(--ex-text)] transition-colors hover:bg-[var(--am-surface-hover)]"
+        >
+          <span className="ex-rim flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--ex-border)] bg-[var(--am-surface)] text-[var(--ex-gold)]">
+            <Settings className="h-3.5 w-3.5" strokeWidth={1.9} />
+          </span>
+          <span className="flex-1 truncate">Ajustes</span>
+        </button>
         {geminiAvailable && (
           <button
             type="button"

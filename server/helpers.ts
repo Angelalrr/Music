@@ -23,6 +23,10 @@ export interface NormalizedTrack {
   coverHD: string;
   isExplicit: boolean;
   isAtv?: boolean;
+  bpm?: number;
+  rank?: number;
+  reason?: string;
+  queueSource?: 'library' | 'smart_shuffle' | 'auto_continue';
 }
 
 export interface NormalizedAlbum {

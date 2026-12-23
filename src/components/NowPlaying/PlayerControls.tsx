@@ -2,14 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Check,
+  ChevronLeft,
   ChevronRight,
   Disc3,
-  FastForward,
   Heart,
   Image as ImageIcon,
   Languages,
   Layers,
   ListPlus,
+  Settings,
   Minus,
   Moon,
   MoreHorizontal,
@@ -19,8 +20,9 @@ import {
   Radio,
   Repeat,
   Repeat1,
-  Rewind,
   Share2,
+  SkipBack,
+  SkipForward,
   Shuffle,
   UserRound,
   Video,
@@ -28,6 +30,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { ShuffleIcon } from '../ShuffleIcon';
 import type {
   LyricAlternative,
   LyricsGranularity,
@@ -35,12 +38,11 @@ import type {
   SleepTimerMode,
   Track,
 } from '../../types/music';
-import { formatDuration, formatRemaining, getTrackArtists } from '../../utils/musicHelpers';
+import { formatDuration, getTrackArtists } from '../../utils/musicHelpers';
 import { getInterpolatedPlaybackTime } from '../../utils/playbackClock';
 import { haptic } from '../../utils/haptics';
 import { useNavigateToArtistCredit } from '../ArtistLinks';
-import { GlassCard } from '../liquid-glass';
-import { Portal } from '../Portal';
+import { LiquidPopover, getAnchorFromEvent, POP_ITEM, POP_SEP, type PopoverAnchor } from '../ui/LiquidPopover';
 
 function granularityLabel(g: LyricsGranularity): string {
   switch (g) {
@@ -103,13 +105,15 @@ export function MarqueeTitle({
     </div>
   );
 }
-
-/* ── Circular ••• button opening Apple-style frosted contextual menu ────── */
+/* ── Circular ••• button opening Apple-style Liquid Popover ────── */
 export function TrackMoreMenu({
   track,
   isFav,
   videoMode,
+  shuffleMode = 'off',
+  fadeEnabled = false,
   size = 'md',
+  appearance = 'default',
   lyricsOffsetSec = 0,
   lyricsAlternatives = [],
   activeProviderId = '',
@@ -119,6 +123,9 @@ export function TrackMoreMenu({
   onGoToAlbum,
   onGoToArtist,
   onToggleVideo,
+  onCycleShuffle,
+  onToggleFade,
+  onOpenSettings,
   onChangeLyricsOffset,
   onSelectLyricsSource,
   onShareLyrics,
@@ -131,7 +138,10 @@ export function TrackMoreMenu({
   track: Track;
   isFav: boolean;
   videoMode: boolean;
+  shuffleMode?: 'off' | 'shuffle' | 'smart';
+  fadeEnabled?: boolean;
   size?: 'sm' | 'md' | 'lg';
+  appearance?: 'default' | 'exhale';
   lyricsOffsetSec?: number;
   lyricsAlternatives?: LyricAlternative[];
   activeProviderId?: string;
@@ -141,6 +151,9 @@ export function TrackMoreMenu({
   onGoToAlbum: () => void;
   onGoToArtist: () => void;
   onToggleVideo: () => void;
+  onCycleShuffle?: () => void;
+  onToggleFade?: () => void;
+  onOpenSettings?: () => void;
   onChangeLyricsOffset?: (offset: number) => void;
   onSelectLyricsSource?: (providerId: string) => void;
   onShareLyrics?: () => void;
@@ -151,123 +164,203 @@ export function TrackMoreMenu({
   onToggleMotionArt?: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [sourcesOpen, setSourcesOpen] = useState(false);
-  const [timerOpen, setTimerOpen] = useState(false);
-  const [artistsOpen, setArtistsOpen] = useState(false);
-  const [coords, setCoords] = useState<{ left: number; top?: number; bottom?: number }>({
-    left: 16,
-    bottom: 80,
-  });
+  const [anchor, setAnchor] = useState<PopoverAnchor | null>(null);
+  const [view, setView] = useState<'main' | 'timer' | 'sources' | 'artists'>('main');
   const goToArtistCredit = useNavigateToArtistCredit();
   const trackArtists = getTrackArtists(track);
-  const wrapRef = useRef<HTMLDivElement | null>(null);
   const btnRef = useRef<HTMLButtonElement | null>(null);
-  const menuRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    if (!open) {
-      setSourcesOpen(false);
-      setTimerOpen(false);
-      setArtistsOpen(false);
-    }
-  }, [open]);
+  const close = () => {
+    setOpen(false);
+    setView('main');
+  };
 
-  useEffect(() => {
-    if (!open) return;
-    const reposition = () => {
-      const btn = btnRef.current;
-      if (!btn) return;
-      const rect = btn.getBoundingClientRect();
-      const menuW = 248;
-      const left = Math.max(12, Math.min(window.innerWidth - menuW - 12, rect.right - menuW));
-      if (size === 'sm') {
-        setCoords({
-          left,
-          top: Math.max(12, Math.min(window.innerHeight - 120, rect.bottom + 8)),
-        });
-      } else {
-        setCoords({
-          left,
-          bottom: Math.max(12, window.innerHeight - rect.top + 8),
-        });
-      }
-    };
-    reposition();
-    const onOutside = (e: PointerEvent) => {
-      const target = e.target as Node;
-      if (wrapRef.current?.contains(target) || menuRef.current?.contains(target)) return;
-      setOpen(false);
-    };
-    const onEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        setOpen(false);
-      }
-    };
-    window.addEventListener('pointerdown', onOutside);
-    window.addEventListener('keydown', onEsc, true);
-    window.addEventListener('resize', reposition);
-    return () => {
-      window.removeEventListener('pointerdown', onOutside);
-      window.removeEventListener('keydown', onEsc, true);
-      window.removeEventListener('resize', reposition);
-    };
-  }, [open, size]);
+  const run = (fn: () => void) => {
+    close();
+    fn();
+  };
 
   const dimClass =
-    size === 'lg' ? 'h-[30px] w-[30px]' : size === 'sm' ? 'h-[28px] w-[28px]' : 'h-[28px] w-[28px]';
+    size === 'lg' ? 'h-[42px] w-[42px]' : size === 'sm' ? 'h-[36px] w-[36px]' : 'h-[38px] w-[38px]';
+
+  const SLEEP_OPTS: Array<{ id: SleepTimerMode; label: string }> = [
+    { id: 'off', label: 'Desactivado' },
+    { id: '15', label: '15 minutos' },
+    { id: '30', label: '30 minutos' },
+    { id: '45', label: '45 minutos' },
+    { id: '60', label: '1 hora' },
+    { id: 'end-of-track', label: 'Al terminar esta canción' },
+  ];
 
   return (
-    <div ref={wrapRef} className="relative shrink-0">
+    <div className="relative shrink-0">
       <button
         ref={btnRef}
         type="button"
+        data-liquid-popover-trigger
         onClick={(e) => {
           e.stopPropagation();
-          setOpen((v) => !v);
+          if (open) {
+            close();
+            return;
+          }
+          setAnchor(getAnchorFromEvent(e.nativeEvent, btnRef.current));
+          setView('main');
+          setOpen(true);
         }}
         aria-label="Más opciones"
         aria-expanded={open}
-        className={`flex ${dimClass} items-center justify-center rounded-full bg-white/16 text-white transition-colors hover:bg-white/24 active:scale-95`}
+        className={`flex ${dimClass} items-center justify-center rounded-full transition-colors active:scale-95 ${appearance === 'exhale' ? 'bg-transparent text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.32)] hover:bg-white/[0.14]' : 'border border-white/[0.22] bg-white/[0.12] text-white backdrop-blur-[16px] hover:bg-white/[0.2]'}`}
       >
-        <MoreHorizontal className="h-4 w-4" strokeWidth={2.2} />
+        <MoreHorizontal className="h-[18px] w-[18px]" strokeWidth={2} />
       </button>
 
-      <Portal>
-        <AnimatePresence>
-          {open && (
-            <motion.div
-              ref={menuRef}
-              initial={{ opacity: 0, scale: 0.94, y: 6 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 4 }}
-              transition={{ duration: 0.16, ease: 'easeOut' }}
-              onClick={(e) => e.stopPropagation()}
-              style={{
-                position: 'fixed',
-                left: coords.left,
-                top: coords.top,
-                bottom: coords.bottom,
-                zIndex: 'var(--z-popovers)',
-                width: 248,
-              }}
-            >
-              <GlassCard
-                blur={12}
-                tint={0.72}
-                className="am-scroll max-h-[calc(100dvh-140px)] overflow-y-auto rounded-[16px] border border-white/16 bg-[#242428]/92 py-1.5 text-white shadow-[0_20px_48px_rgba(0,0,0,0.48)]"
+      <LiquidPopover
+        open={open}
+        onClose={close}
+        anchor={anchor}
+        triggerRef={btnRef}
+        placement="cursor"
+        width={248}
+        estHeight={460}
+        mobileSheet
+        role="menu"
+      >
+        <AnimatePresence mode="wait" initial={false}>
+        {view === 'timer' && onSetSleepTimer && (
+          <motion.div
+            key="timer"
+            initial={{ opacity: 0, x: 18 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -12 }}
+            transition={{ duration: 0.16, ease: [0.32, 0.72, 0, 1] }}
+          >
+            <button type="button" className="am-pop-back" onClick={() => setView('main')}>
+              <ChevronLeft className="h-4 w-4" strokeWidth={2} />
+              <span>Volver</span>
+            </button>
+            <div className={POP_SEP} />
+            {SLEEP_OPTS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                role="menuitemradio"
+                aria-checked={sleepTimerMode === opt.id}
+                className={POP_ITEM}
+                onClick={() => {
+                  onSetSleepTimer(opt.id);
+                  close();
+                }}
               >
+                <span>{opt.label}</span>
+                {sleepTimerMode === opt.id && (
+                  <Check className="am-pop-item-trailing" strokeWidth={2.5} />
+                )}
+              </button>
+            ))}
+          </motion.div>
+        )}
+
+        {view === 'sources' && onSelectLyricsSource && (
+          <motion.div
+            key="sources"
+            initial={{ opacity: 0, x: 18 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -12 }}
+            transition={{ duration: 0.16, ease: [0.32, 0.72, 0, 1] }}
+          >
+            <button type="button" className="am-pop-back" onClick={() => setView('main')}>
+              <ChevronLeft className="h-4 w-4" strokeWidth={2} />
+              <span>Fuente de letra</span>
+            </button>
+            <div className={POP_SEP} />
+            {lyricsAlternatives.map((alt, idx) => {
+              const isCurrent = alt.id === activeProviderId;
+              return (
+                <button
+                  key={`${alt.id}-${idx}`}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={isCurrent}
+                  className={POP_ITEM}
+                  onClick={() => {
+                    onSelectLyricsSource(alt.id);
+                    close();
+                  }}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      {isCurrent && <Check className="h-3 w-3 shrink-0" strokeWidth={2.5} />}
+                      <span className="truncate text-[12.5px] font-semibold">{alt.name}</span>
+                    </div>
+                    <div className="mt-0.5 flex items-center gap-1.5 text-[10.5px] text-[var(--am-text-secondary)]">
+                      <span className="rounded bg-[var(--am-surface)] px-1 py-px font-medium">
+                        {granularityLabel(alt.granularity)}
+                      </span>
+                      <span className="tabular-nums">{Math.round(alt.matchRatio * 100)}%</span>
+                      {alt.hasDuet && <span>Dúo</span>}
+                      {alt.hasBg && <span>Coros</span>}
+                    </div>
+                  </div>
+                  <span className="ml-auto shrink-0 tabular-nums text-[10px] text-[var(--am-text-tertiary)]">
+                    {alt.latencyMs}ms
+                  </span>
+                </button>
+              );
+            })}
+            {lyricsSweepPending && (
+              <p className="px-2.5 py-1.5 text-[11px] text-[var(--am-text-tertiary)]">
+                Buscando más fuentes...
+              </p>
+            )}
+          </motion.div>
+        )}
+
+        {view === 'artists' && (
+          <motion.div
+            key="artists"
+            initial={{ opacity: 0, x: 18 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -12 }}
+            transition={{ duration: 0.16, ease: [0.32, 0.72, 0, 1] }}
+          >
+            <button type="button" className="am-pop-back" onClick={() => setView('main')}>
+              <ChevronLeft className="h-4 w-4" strokeWidth={2} />
+              <span>Ir al artista</span>
+            </button>
+            <div className={POP_SEP} />
+            {trackArtists.map((credit, idx) => (
+              <button
+                key={`${credit.name}-${credit.browseId ?? idx}`}
+                type="button"
+                className={POP_ITEM}
+                onClick={() => run(() => void goToArtistCredit(credit, true))}
+              >
+                <UserRound strokeWidth={1.85} />
+                <span className="truncate">{credit.name}</span>
+                <ChevronRight className="am-pop-item-trailing" strokeWidth={2} />
+              </button>
+            ))}
+          </motion.div>
+        )}
+
+        {view === 'main' && (
+          <motion.div
+            key="main"
+            initial={{ opacity: 0, x: -18 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: 12 }}
+            transition={{ duration: 0.16, ease: [0.32, 0.72, 0, 1] }}
+          >
             <button
               type="button"
-              onClick={() => {
-                setOpen(false);
-                onToggleFavorite();
-              }}
-              className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[13.5px] font-medium transition-colors hover:bg-white/12"
+              role="menuitem"
+              className={POP_ITEM}
+              onClick={() => run(onToggleFavorite)}
             >
               <Heart
-                className={`h-4 w-4 ${isFav ? 'fill-[#ff455b] text-[#ff455b]' : 'text-white/80'}`}
-                strokeWidth={1.9}
+                className={isFav ? 'fill-[var(--am-accent)] text-[var(--am-accent)]' : ''}
+                strokeWidth={1.85}
               />
               <span>{isFav ? 'Quitar de Favoritos' : 'Marcar como Favorito'}</span>
             </button>
@@ -275,21 +368,13 @@ export function TrackMoreMenu({
             {onToggleMotionArt && (
               <button
                 type="button"
-                onClick={() => {
-                  onToggleMotionArt();
-                  setOpen(false);
-                }}
-                className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-[13.5px] font-medium transition-colors hover:bg-white/12"
+                role="menuitem"
+                className={POP_ITEM}
+                onClick={() => run(onToggleMotionArt)}
               >
-                <span className="flex items-center gap-3">
-                  <Disc3 className="h-4 w-4 text-white/80" strokeWidth={1.9} />
-                  <span>Carátulas animadas</span>
-                </span>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
-                    motionArtEnabled ? 'bg-white/22 text-white' : 'bg-white/8 text-white/50'
-                  }`}
-                >
+                <Disc3 strokeWidth={1.85} />
+                <span>Carátulas animadas</span>
+                <span className="am-pop-item-trailing font-semibold">
                   {motionArtEnabled ? 'ON' : 'OFF'}
                 </span>
               </button>
@@ -297,26 +382,22 @@ export function TrackMoreMenu({
 
             <button
               type="button"
-              onClick={() => {
-                setOpen(false);
-                onAddToPlaylist();
-              }}
-              className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[13.5px] font-medium transition-colors hover:bg-white/12"
+              role="menuitem"
+              className={POP_ITEM}
+              onClick={() => run(onAddToPlaylist)}
             >
-              <ListPlus className="h-4 w-4 text-white/80" strokeWidth={1.9} />
+              <ListPlus strokeWidth={1.85} />
               <span>Agregar a playlist</span>
             </button>
 
             {track.albumId && (
               <button
                 type="button"
-                onClick={() => {
-                  setOpen(false);
-                  onGoToAlbum();
-                }}
-                className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[13.5px] font-medium transition-colors hover:bg-white/12"
+                role="menuitem"
+                className={POP_ITEM}
+                onClick={() => run(onGoToAlbum)}
               >
-                <Disc3 className="h-4 w-4 text-white/80" strokeWidth={1.9} />
+                <Disc3 strokeWidth={1.85} />
                 <span>Ir al álbum</span>
               </button>
             )}
@@ -324,184 +405,154 @@ export function TrackMoreMenu({
             {trackArtists.length === 1 && (
               <button
                 type="button"
-                onClick={() => {
-                  setOpen(false);
-                  if (trackArtists[0].browseId) {
-                    onGoToArtist();
-                  } else {
-                    void goToArtistCredit(trackArtists[0], true);
-                  }
-                }}
-                className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[13.5px] font-medium transition-colors hover:bg-white/12"
+                role="menuitem"
+                className={POP_ITEM}
+                onClick={() =>
+                  run(() => {
+                    if (trackArtists[0].browseId) onGoToArtist();
+                    else void goToArtistCredit(trackArtists[0], true);
+                  })
+                }
               >
-                <UserRound className="h-4 w-4 text-white/80" strokeWidth={1.9} />
+                <UserRound strokeWidth={1.85} />
                 <span>Ir al artista</span>
               </button>
             )}
 
             {trackArtists.length > 1 && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setArtistsOpen((v) => !v)}
-                  aria-expanded={artistsOpen}
-                  className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-[13.5px] font-medium transition-colors hover:bg-white/12"
-                >
-                  <span className="flex items-center gap-3">
-                    <UserRound className="h-4 w-4 text-white/80" strokeWidth={1.9} />
-                    <span>Ir al artista</span>
-                  </span>
-                  <ChevronRight
-                    className={`h-3.5 w-3.5 text-white/55 transition-transform duration-150 ${
-                      artistsOpen ? 'rotate-90' : ''
-                    }`}
-                    strokeWidth={2}
-                  />
-                </button>
-                {artistsOpen && (
-                  <div className="space-y-0.5 px-1.5 pb-1.5">
-                    {trackArtists.map((credit, idx) => (
-                      <button
-                        key={`${credit.name}-${credit.browseId ?? idx}`}
-                        type="button"
-                        onClick={() => {
-                          setOpen(false);
-                          void goToArtistCredit(credit, true);
-                        }}
-                        className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-left text-[12.5px] font-medium text-white/85 transition-colors hover:bg-white/12 hover:text-white"
-                      >
-                        <span className="truncate">{credit.name}</span>
-                        <ChevronRight className="h-3 w-3 shrink-0 text-white/45" strokeWidth={2} />
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </>
+              <button
+                type="button"
+                role="menuitem"
+                className={POP_ITEM}
+                onClick={() => setView('artists')}
+              >
+                <UserRound strokeWidth={1.85} />
+                <span>Ir al artista</span>
+                <ChevronRight className="am-pop-item-trailing" strokeWidth={2} />
+              </button>
             )}
 
-            <div className="my-1 h-px bg-white/12" />
+            <div className={POP_SEP} />
 
             {onCreateStation && (
               <button
                 type="button"
-                onClick={() => {
-                  setOpen(false);
-                  onCreateStation();
-                }}
-                className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[13.5px] font-medium transition-colors hover:bg-white/12"
+                role="menuitem"
+                className={POP_ITEM}
+                onClick={() => run(onCreateStation)}
               >
-                <Radio className="h-4 w-4 text-white/80" strokeWidth={1.9} />
+                <Radio className="text-[var(--am-accent)]" strokeWidth={1.85} />
                 <span>Crear estación</span>
+              </button>
+            )}
+
+            {onCycleShuffle && (
+              <button
+                type="button"
+                role="menuitem"
+                className={POP_ITEM}
+                onClick={() => run(onCycleShuffle)}
+              >
+                <Shuffle strokeWidth={1.85} />
+                <span>
+                  Smart Shuffle:{' '}
+                  {shuffleMode === 'smart'
+                    ? 'Activado'
+                    : shuffleMode === 'shuffle'
+                      ? 'Aleatorio'
+                      : 'Desactivado'}
+                </span>
               </button>
             )}
 
             {onShareLyrics && (
               <button
                 type="button"
-                onClick={() => {
-                  setOpen(false);
+                role="menuitem"
+                className={POP_ITEM}
+                onClick={() => run(() => {
                   haptic(10);
                   onShareLyrics();
-                }}
-                className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[13.5px] font-medium transition-colors hover:bg-white/12"
+                })}
               >
-                <Share2 className="h-4 w-4 text-white/80" strokeWidth={1.9} />
+                <Share2 strokeWidth={1.85} />
                 <span>Compartir letra</span>
               </button>
             )}
 
             {onSetSleepTimer && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setTimerOpen((v) => !v)}
-                  aria-expanded={timerOpen}
-                  className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-[13.5px] font-medium transition-colors hover:bg-white/12"
-                >
-                  <span className="flex items-center gap-3">
-                    <Moon
-                      className={`h-4 w-4 ${sleepTimerMode !== 'off' ? 'text-[#ff7588]' : 'text-white/80'}`}
-                      strokeWidth={1.9}
-                    />
-                    <span>Temporizador</span>
-                  </span>
-                  <ChevronRight
-                    className={`h-3.5 w-3.5 text-white/55 transition-transform duration-150 ${
-                      timerOpen ? 'rotate-90' : ''
-                    }`}
-                    strokeWidth={2}
-                  />
-                </button>
-                {timerOpen && (
-                  <div className="space-y-0.5 px-1.5 pb-1.5">
-                    {(
-                      [
-                        { id: 'off', label: 'Desactivado' },
-                        { id: '15', label: '15 minutos' },
-                        { id: '30', label: '30 minutos' },
-                        { id: '45', label: '45 minutos' },
-                        { id: '60', label: '1 hora' },
-                        { id: 'end-of-track', label: 'Al terminar esta canción' },
-                      ] as Array<{ id: SleepTimerMode; label: string }>
-                    ).map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => {
-                          onSetSleepTimer(opt.id);
-                          setOpen(false);
-                        }}
-                        className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[12.5px] transition-colors ${
-                          sleepTimerMode === opt.id
-                            ? 'bg-white/18 font-semibold text-white'
-                            : 'text-white/78 hover:bg-white/10'
-                        }`}
-                      >
-                        <span>{opt.label}</span>
-                        {sleepTimerMode === opt.id && <Check className="h-3.5 w-3.5" strokeWidth={2.5} />}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </>
+              <button
+                type="button"
+                role="menuitem"
+                className={POP_ITEM}
+                onClick={() => setView('timer')}
+              >
+                <Moon
+                  className={sleepTimerMode !== 'off' ? 'text-[var(--am-accent)]' : ''}
+                  strokeWidth={1.85}
+                />
+                <span>Temporizador</span>
+                <ChevronRight className="am-pop-item-trailing" strokeWidth={2} />
+              </button>
             )}
 
             <button
               type="button"
-              onClick={() => {
-                setOpen(false);
-                onToggleVideo();
-              }}
-              className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[13.5px] font-medium transition-colors hover:bg-white/12"
+              role="menuitem"
+              className={POP_ITEM}
+              onClick={() => run(onToggleVideo)}
             >
-              {videoMode ? (
-                <>
-                  <ImageIcon className="h-4 w-4 text-white/80" strokeWidth={1.9} />
-                  <span>Ver portada</span>
-                </>
-              ) : (
-                <>
-                  <Video className="h-4 w-4 text-white/80" strokeWidth={1.9} />
-                  <span>Ver video</span>
-                </>
-              )}
+              {videoMode ? <ImageIcon strokeWidth={1.85} /> : <Video strokeWidth={1.85} />}
+              <span>{videoMode ? 'Ver portada' : 'Ver video'}</span>
             </button>
+
+            {onSelectLyricsSource && (lyricsAlternatives.length > 0 || lyricsSweepPending) && (
+              <button
+                type="button"
+                role="menuitem"
+                className={POP_ITEM}
+                onClick={() => setView('sources')}
+              >
+                <Layers strokeWidth={1.85} />
+                <span>Fuente de letra</span>
+                <span className="am-pop-item-trailing tabular-nums">
+                  {lyricsAlternatives.length}
+                  <ChevronRight strokeWidth={2} />
+                </span>
+              </button>
+            )}
+
+            {onToggleFade && (
+              <button
+                type="button"
+                role="menuitem"
+                className={POP_ITEM}
+                onClick={onToggleFade}
+              >
+                <Layers strokeWidth={1.85} />
+                <span>Transición suave (Fade)</span>
+                <span className="am-pop-item-trailing font-semibold">
+                  {fadeEnabled ? 'ON' : 'OFF'}
+                </span>
+              </button>
+            )}
 
             <button
               type="button"
+              role="menuitem"
               disabled
               aria-disabled="true"
-              className="flex w-full cursor-not-allowed items-center gap-3 px-3.5 py-2 text-left text-[12.5px] font-medium text-white/40"
+              className={POP_ITEM}
             >
-              <Languages className="h-4 w-4 text-white/35" strokeWidth={1.9} />
+              <Languages strokeWidth={1.85} />
               <span>Traducciones (Próximamente)</span>
             </button>
 
             {onChangeLyricsOffset && (
               <>
-                <div className="my-1 h-px bg-white/12" />
-                <div className="flex items-center justify-between gap-2 px-3.5 py-2">
-                  <span className="text-[12.5px] font-medium text-white/78">
+                <div className={POP_SEP} />
+                <div className="flex items-center justify-between gap-2 px-2.5 py-2">
+                  <span className="text-[12.5px] font-medium text-[var(--am-text-secondary)]">
                     Offset letras
                   </span>
                   <div className="flex items-center gap-1">
@@ -509,7 +560,7 @@ export function TrackMoreMenu({
                       type="button"
                       onClick={() => onChangeLyricsOffset(lyricsOffsetSec - 0.1)}
                       aria-label="Retrasar letras 0.1 segundos"
-                      className="flex h-6 w-6 items-center justify-center rounded-md bg-white/12 text-white transition-colors hover:bg-white/22 active:scale-95"
+                      className="flex h-7 w-7 items-center justify-center rounded-md bg-[var(--am-surface)] text-[var(--am-text)] transition-colors hover:bg-[var(--am-surface-hover)] active:scale-95"
                     >
                       <Minus className="h-3 w-3" strokeWidth={2.2} />
                     </button>
@@ -517,7 +568,7 @@ export function TrackMoreMenu({
                       type="button"
                       onClick={() => onChangeLyricsOffset(0)}
                       title="Restablecer a 0.0s"
-                      className="min-w-[44px] rounded-md px-1 py-0.5 text-center tabular-nums text-[12px] font-semibold text-white/92 transition-colors hover:bg-white/12"
+                      className="min-w-[44px] rounded-md px-1 py-0.5 text-center tabular-nums text-[12px] font-semibold text-[var(--am-text)] transition-colors hover:bg-[var(--am-surface-hover)]"
                     >
                       {lyricsOffsetSec > 0 ? '+' : ''}
                       {lyricsOffsetSec.toFixed(1)}s
@@ -526,7 +577,7 @@ export function TrackMoreMenu({
                       type="button"
                       onClick={() => onChangeLyricsOffset(lyricsOffsetSec + 0.1)}
                       aria-label="Adelantar letras 0.1 segundos"
-                      className="flex h-6 w-6 items-center justify-center rounded-md bg-white/12 text-white transition-colors hover:bg-white/22 active:scale-95"
+                      className="flex h-7 w-7 items-center justify-center rounded-md bg-[var(--am-surface)] text-[var(--am-text)] transition-colors hover:bg-[var(--am-surface-hover)] active:scale-95"
                     >
                       <Plus className="h-3 w-3" strokeWidth={2.2} />
                     </button>
@@ -535,100 +586,50 @@ export function TrackMoreMenu({
               </>
             )}
 
-            {onSelectLyricsSource && (lyricsAlternatives.length > 0 || lyricsSweepPending) && (
-              <>
-                <div className="my-1 h-px bg-white/12" />
-                <button
-                  type="button"
-                  onClick={() => setSourcesOpen((v) => !v)}
-                  aria-expanded={sourcesOpen}
-                  className="flex w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-[12.5px] font-medium text-white/86 transition-colors hover:bg-white/12"
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Layers className="h-4 w-4 text-white/75" strokeWidth={1.9} />
-                    <span>Fuente de letra</span>
-                  </span>
-                  <span className="flex items-center gap-1 text-[11px] tabular-nums text-white/55">
-                    {lyricsAlternatives.length}
-                    <ChevronRight
-                      className={`h-3.5 w-3.5 transition-transform duration-150 ${
-                        sourcesOpen ? 'rotate-90' : ''
-                      }`}
-                      strokeWidth={2}
-                    />
-                  </span>
-                </button>
 
-                {sourcesOpen && (
-                  <div className="am-scroll max-h-40 overflow-y-auto px-1.5 pb-1.5">
-                    {lyricsAlternatives.map((alt, idx) => {
-                      const isCurrent = alt.id === activeProviderId;
-                      return (
-                        <button
-                          key={`${alt.id}-${idx}`}
-                          type="button"
-                          onClick={() => {
-                            onSelectLyricsSource(alt.id);
-                            setOpen(false);
-                          }}
-                          className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left transition-colors ${
-                            isCurrent ? 'bg-white/16 text-white' : 'text-white/80 hover:bg-white/10'
-                          }`}
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1.5">
-                              {isCurrent && <Check className="h-3 w-3 shrink-0 text-white" strokeWidth={2.5} />}
-                              <span className="truncate text-[12px] font-semibold">{alt.name}</span>
-                            </div>
-                            <div className="mt-0.5 flex items-center gap-1.5 text-[10.5px] text-white/58">
-                              <span className="rounded bg-white/12 px-1 py-px font-medium text-white/82">
-                                {granularityLabel(alt.granularity)}
-                              </span>
-                              <span className="tabular-nums">{Math.round(alt.matchRatio * 100)}%</span>
-                              {alt.hasDuet && <span>Dúo</span>}
-                              {alt.hasBg && <span>Coros</span>}
-                            </div>
-                          </div>
-                          <span className="shrink-0 tabular-nums text-[10px] text-white/45">
-                            {alt.latencyMs}ms
-                          </span>
-                        </button>
-                      );
-                    })}
-                    {lyricsSweepPending && (
-                      <p className="px-2 py-1 text-[10.5px] text-white/45">
-                        Buscando más fuentes...
-                      </p>
-                    )}
-                  </div>
-                )}
-              </>
+            {onOpenSettings && (
+              <button
+                type="button"
+                role="menuitem"
+                className={POP_ITEM}
+                onClick={() => run(onOpenSettings)}
+              >
+                <Settings strokeWidth={1.85} />
+                <span>Abrir Ajustes</span>
+              </button>
             )}
-            </GlassCard>
           </motion.div>
         )}
         </AnimatePresence>
-      </Portal>
+      </LiquidPopover>
     </div>
   );
 }
 
-/* ── Minimalist thumb-less progress bar (5px -> 7.5px on hover/drag, 60fps RAF) ── */
+/* ── Minimalist hairline progress bar (3px -> 6px on hover/drag, 60fps RAF) ── */
 export function MinimalScrubBar({
   currentTime,
   duration,
   isPlaying = true,
   onSeek,
+  centerSlot,
+  showRemaining = false,
+  barStyle = 'default',
+  fillColor,
 }: {
   currentTime: number;
   duration: number;
   isPlaying?: boolean;
   onSeek: (time: number) => void;
+  centerSlot?: React.ReactNode;
+  showRemaining?: boolean;
+  barStyle?: 'default' | 'exhale';
+  fillColor?: string;
 }) {
   const trackRef = useRef<HTMLDivElement | null>(null);
   const fillRef = useRef<HTMLDivElement | null>(null);
   const elapsedRef = useRef<HTMLSpanElement | null>(null);
-  const remRef = useRef<HTMLSpanElement | null>(null);
+  const totalRef = useRef<HTMLSpanElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const [dragTime, setDragTime] = useState<number | null>(null);
 
@@ -643,7 +644,10 @@ export function MinimalScrubBar({
       const ratio = duration > 0 ? (clamped / duration) * 100 : 0;
       if (fillRef.current) fillRef.current.style.width = `${ratio.toFixed(2)}%`;
       if (elapsedRef.current) elapsedRef.current.textContent = formatDuration(clamped);
-      if (remRef.current) remRef.current.textContent = formatRemaining(clamped, duration);
+      if (totalRef.current)
+        totalRef.current.textContent = showRemaining
+          ? `-${formatDuration(Math.max(0, duration - clamped))}`
+          : formatDuration(duration);
     };
     updateDom(getInterpolatedPlaybackTime());
     if (!isPlaying || duration <= 0) return;
@@ -653,7 +657,7 @@ export function MinimalScrubBar({
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [dragging, isPlaying, duration, currentTime]);
+  }, [dragging, isPlaying, duration, currentTime, showRemaining]);
 
   const timeFromClientX = (clientX: number): number => {
     const rect = trackRef.current?.getBoundingClientRect();
@@ -706,32 +710,87 @@ export function MinimalScrubBar({
         className="group/scrub flex h-5 w-full cursor-pointer items-center touch-none"
       >
         <div
-          className={`w-full overflow-hidden rounded-full bg-white/24 transition-[transform] duration-150 ${
-            dragging ? 'scale-y-[1.45]' : 'group-hover/scrub:scale-y-[1.4]'
+          className={`w-full overflow-hidden rounded-full transition-[height] duration-150 ${
+            barStyle === 'exhale'
+              ? dragging
+                ? 'h-[7px] bg-white/[0.32]'
+                : 'h-[6px] bg-white/[0.24]'
+              : dragging
+                ? 'h-[6px] bg-white/[0.22]'
+                : 'h-[3px] bg-white/[0.22] group-hover/scrub:h-[6px]'
           }`}
-          style={{ height: '5px', transformOrigin: 'center' }}
         >
           <div
             ref={fillRef}
-            className="h-full rounded-full bg-white/92"
-            style={{ width: `${pct}%` }}
+            className="h-full rounded-full"
+            style={{
+              width: `${pct}%`,
+              background:
+                barStyle === 'exhale'
+                  ? fillColor || 'rgba(255, 255, 255, 0.9)'
+                  : 'rgba(255, 255, 255, 0.92)',
+            }}
           />
         </div>
       </div>
-      <div className="mt-1 flex justify-between tabular-nums text-[11px] font-medium text-white/62">
+      <div className="mt-0.5 flex min-h-[18px] items-center justify-between gap-2 tabular-nums text-[11.5px] font-medium text-white/[0.68]">
         <span ref={elapsedRef}>{formatDuration(displayTime)}</span>
-        <span ref={remRef}>{formatRemaining(displayTime, duration)}</span>
+        {centerSlot ? <div className="flex min-w-0 items-center justify-center">{centerSlot}</div> : null}
+        <span ref={totalRef}>
+          {showRemaining && duration > 0
+            ? `-${formatDuration(Math.max(0, duration - displayTime))}`
+            : formatDuration(duration)}
+        </span>
       </div>
     </div>
   );
 }
 
-/* ── Transport Controls: 5 desktop / 3 mobile, ZERO circle behind Play ─── */
+/* ── Apple Music-style solid filled transport glyphs ───────────────────── */
+function BackwardFillIcon({ className = 'h-[30px] w-[30px]' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 28 20" fill="currentColor" aria-hidden="true" className={className}>
+      <path d="M13.6 1.5c.9-.5 2 .1 2 1.1v14.8c0 1-1.1 1.6-2 1.1L1.3 11.1c-.9-.5-.9-1.7 0-2.2L13.6 1.5z" />
+      <path d="M25.6 1.5c.9-.5 2 .1 2 1.1v14.8c0 1-1.1 1.6-2 1.1L13.3 11.1c-.9-.5-.9-1.7 0-2.2l12.3-7.4z" />
+    </svg>
+  );
+}
+
+function ForwardFillIcon({ className = 'h-[30px] w-[30px]' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 28 20" fill="currentColor" aria-hidden="true" className={className}>
+      <path d="M2.4 1.5c-.9-.5-2 .1-2 1.1v14.8c0 1 1.1 1.6 2 1.1l12.3-7.4c.9-.5.9-1.7 0-2.2L2.4 1.5z" />
+      <path d="M14.4 1.5c-.9-.5-2 .1-2 1.1v14.8c0 1 1.1 1.6 2 1.1l12.3-7.4c.9-.5.9-1.7 0-2.2L14.4 1.5z" />
+    </svg>
+  );
+}
+
+function SolidPauseIcon({ className = 'h-[36px] w-[36px]' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className}>
+      <rect x="4.5" y="3.5" width="5.5" height="17" rx="1.6" />
+      <rect x="14" y="3.5" width="5.5" height="17" rx="1.6" />
+    </svg>
+  );
+}
+
+function SolidPlayIcon({ className = 'h-[36px] w-[36px]' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className}>
+      <path d="M6.2 3.8c0-1.1 1.2-1.8 2.2-1.2l12.2 8.2c.8.5.8 1.9 0 2.4L8.4 21.4c-1 .6-2.2-.1-2.2-1.2V3.8z" />
+    </svg>
+  );
+}
+
+/* ── Transport Controls: 5 (Repeat·Prev·Play·Next·Shuffle) or 3 compact ─── */
 export function PlayerTransport({
   variant,
   isPlaying,
   shuffle,
+  shuffleMode,
   repeat,
+  touch = false,
+  solid = false,
   onTogglePlay,
   onPrev,
   onNext,
@@ -741,7 +800,10 @@ export function PlayerTransport({
   variant: 'desktop' | 'mobile';
   isPlaying: boolean;
   shuffle: boolean;
+  shuffleMode?: 'off' | 'shuffle' | 'smart';
   repeat: RepeatMode;
+  touch?: boolean;
+  solid?: boolean;
   onTogglePlay: () => void;
   onPrev: () => void;
   onNext: () => void;
@@ -749,27 +811,42 @@ export function PlayerTransport({
   onCycleRepeat: () => void;
 }) {
   if (variant === 'mobile') {
+    const shadowStyle: React.CSSProperties | undefined = solid
+      ? { filter: 'drop-shadow(0 2px 10px rgba(0,0,0,0.28))' }
+      : undefined;
     return (
-      <div className="flex w-full items-center justify-center gap-12">
+      <div className={`flex w-full items-center justify-center ${solid ? 'gap-11' : 'gap-10'}`}>
         <button
           type="button"
           onClick={onPrev}
           aria-label="Anterior"
-          className="flex h-12 w-12 items-center justify-center text-white transition-transform duration-150 active:scale-90"
+          style={shadowStyle}
+          className="flex h-12 w-12 items-center justify-center text-white transition-transform duration-150 hover:scale-105 active:scale-90"
         >
-          <Rewind className="h-[34px] w-[34px] fill-white" strokeWidth={1.1} />
+          {solid ? (
+            <BackwardFillIcon className="h-[24px] w-[32px]" />
+          ) : (
+            <SkipBack className="h-[26px] w-[26px]" strokeWidth={1.65} />
+          )}
         </button>
 
         <button
           type="button"
           onClick={onTogglePlay}
           aria-label={isPlaying ? 'Pausar' : 'Reproducir'}
-          className="flex h-14 w-14 items-center justify-center text-white transition-transform duration-150 active:scale-90"
+          style={shadowStyle}
+          className="flex h-14 w-14 items-center justify-center text-white transition-transform duration-150 hover:scale-105 active:scale-90"
         >
           {isPlaying ? (
-            <Pause className="h-[42px] w-[42px] fill-white" strokeWidth={1.2} />
+            solid ? (
+              <SolidPauseIcon className="h-[38px] w-[38px]" />
+            ) : (
+              <Pause className="h-[36px] w-[36px] fill-white" strokeWidth={0} />
+            )
+          ) : solid ? (
+            <SolidPlayIcon className="ml-0.5 h-[36px] w-[36px]" />
           ) : (
-            <Play className="ml-1 h-[42px] w-[42px] fill-white" strokeWidth={1.2} />
+            <Play className="ml-0.5 h-[36px] w-[36px] fill-white" strokeWidth={0} />
           )}
         </button>
 
@@ -777,77 +854,130 @@ export function PlayerTransport({
           type="button"
           onClick={onNext}
           aria-label="Siguiente"
-          className="flex h-12 w-12 items-center justify-center text-white transition-transform duration-150 active:scale-90"
+          style={shadowStyle}
+          className="flex h-12 w-12 items-center justify-center text-white transition-transform duration-150 hover:scale-105 active:scale-90"
         >
-          <FastForward className="h-[34px] w-[34px] fill-white" strokeWidth={1.1} />
+          {solid ? (
+            <ForwardFillIcon className="h-[24px] w-[32px]" />
+          ) : (
+            <SkipForward className="h-[26px] w-[26px]" strokeWidth={1.65} />
+          )}
         </button>
       </div>
     );
   }
 
+  const effectiveShuffle = shuffleMode ?? (shuffle ? 'shuffle' : 'off');
+  const sideBtnSize = touch ? 'h-11 w-11' : 'h-9 w-9';
+  const skipBtnSize = touch ? 'h-12 w-12' : 'h-11 w-11';
+  const playBtnSize = touch ? 'h-14 w-14' : 'h-12 w-12';
+
   return (
-    <div className="flex w-full items-center justify-between px-1">
-      <button
-        type="button"
-        onClick={onToggleShuffle}
-        aria-label={shuffle ? 'Desactivar aleatorio' : 'Activar aleatorio'}
-        className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors active:scale-90 ${
-          shuffle ? 'bg-white/20 text-white' : 'text-white/58 hover:text-white'
-        }`}
-      >
-        <Shuffle className="h-[17px] w-[17px]" strokeWidth={2} />
-      </button>
-
-      <button
-        type="button"
-        onClick={onPrev}
-        aria-label="Anterior"
-        className="flex h-11 w-11 items-center justify-center text-white transition-transform duration-150 hover:scale-105 active:scale-90"
-      >
-        <Rewind className="h-[31px] w-[31px] fill-white" strokeWidth={1.1} />
-      </button>
-
-      <button
-        type="button"
-        onClick={onTogglePlay}
-        aria-label={isPlaying ? 'Pausar' : 'Reproducir'}
-        className="flex h-12 w-12 items-center justify-center text-white transition-transform duration-150 hover:scale-105 active:scale-90"
-      >
-        {isPlaying ? (
-          <Pause className="h-[38px] w-[38px] fill-white" strokeWidth={1.2} />
-        ) : (
-          <Play className="ml-0.5 h-[38px] w-[38px] fill-white" strokeWidth={1.2} />
-        )}
-      </button>
-
-      <button
-        type="button"
-        onClick={onNext}
-        aria-label="Siguiente"
-        className="flex h-11 w-11 items-center justify-center text-white transition-transform duration-150 hover:scale-105 active:scale-90"
-      >
-        <FastForward className="h-[31px] w-[31px] fill-white" strokeWidth={1.1} />
-      </button>
-
+    <div className="flex w-full items-center justify-between">
+      {/* 1. Repeat (LEFT — matches reference screenshots, NO pill/circle) */}
       <button
         type="button"
         onClick={onCycleRepeat}
         aria-label={`Repetir: ${repeat}`}
-        className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors active:scale-90 ${
-          repeat !== 'off' ? 'bg-white/20 text-white' : 'text-white/58 hover:text-white'
+        aria-pressed={repeat !== 'off'}
+        className={`relative flex ${sideBtnSize} items-center justify-center transition-colors active:scale-90 ${
+          repeat !== 'off'
+            ? 'text-[rgba(255,255,255,0.96)]'
+            : 'text-[rgba(255,255,255,0.38)] hover:text-white/80'
         }`}
       >
         {repeat === 'one' ? (
-          <Repeat1 className="h-[17px] w-[17px]" strokeWidth={2.1} />
+          <Repeat1 className="h-[19px] w-[19px]" strokeWidth={1.9} />
         ) : (
-          <Repeat className="h-[17px] w-[17px]" strokeWidth={2} />
+          <Repeat className="h-[19px] w-[19px]" strokeWidth={1.8} />
+        )}
+        {repeat !== 'off' && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute bottom-0.5 left-1/2 flex -translate-x-1/2 gap-[2px]"
+          >
+            {[0, 1, 2].map((i) => (
+              <span
+                key={i}
+                className="block h-[2.5px] w-[2.5px] rounded-full bg-[rgba(255,255,255,0.9)]"
+              />
+            ))}
+          </span>
+        )}
+      </button>
+
+      {/* 2. Previous (thin |<) */}
+      <button
+        type="button"
+        onClick={onPrev}
+        aria-label="Anterior"
+        className={`flex ${skipBtnSize} items-center justify-center text-white/95 transition-transform duration-150 hover:scale-105 active:scale-90`}
+      >
+        <SkipBack className="h-[26px] w-[26px]" strokeWidth={1.65} />
+      </button>
+
+      {/* 3. Play / Pause (solid white, NO circle behind) */}
+      <button
+        type="button"
+        onClick={onTogglePlay}
+        aria-label={isPlaying ? 'Pausar' : 'Reproducir'}
+        className={`flex ${playBtnSize} items-center justify-center text-white transition-transform duration-150 hover:scale-105 active:scale-90`}
+      >
+        {isPlaying ? (
+          <Pause className="h-[34px] w-[34px] fill-white" strokeWidth={0} />
+        ) : (
+          <Play className="ml-0.5 h-[34px] w-[34px] fill-white" strokeWidth={0} />
+        )}
+      </button>
+
+      {/* 4. Next (thin >|) */}
+      <button
+        type="button"
+        onClick={onNext}
+        aria-label="Siguiente"
+        className={`flex ${skipBtnSize} items-center justify-center text-white/95 transition-transform duration-150 hover:scale-105 active:scale-90`}
+      >
+        <SkipForward className="h-[26px] w-[26px]" strokeWidth={1.65} />
+      </button>
+
+      {/* 5. Shuffle / Smart Shuffle (RIGHT — matches reference screenshots, NO pill/circle) */}
+      <button
+        type="button"
+        onClick={onToggleShuffle}
+        aria-label={
+          effectiveShuffle === 'smart'
+            ? 'Smart Shuffle activado'
+            : effectiveShuffle === 'shuffle'
+              ? 'Desactivar aleatorio'
+              : 'Activar aleatorio'
+        }
+        aria-pressed={effectiveShuffle !== 'off'}
+        className={`relative flex ${sideBtnSize} items-center justify-center transition-colors active:scale-90 ${
+          effectiveShuffle !== 'off'
+            ? 'text-[rgba(255,255,255,0.96)]'
+            : 'text-[rgba(255,255,255,0.38)] hover:text-white/80'
+        }`}
+      >
+        <ShuffleIcon mode={effectiveShuffle} />
+        {effectiveShuffle !== 'off' && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute bottom-0.5 left-1/2 flex -translate-x-1/2 gap-[2px]"
+          >
+            {[0, 1, 2].map((i) => (
+              <span
+                key={i}
+                className="block h-[2.5px] w-[2.5px] rounded-full bg-[rgba(255,255,255,0.9)]"
+              />
+            ))}
+          </span>
         )}
       </button>
     </div>
   );
 }
 
-/* ── Volume Bar with min/max speakers & crisp 11px white circular thumb ─── */
+/* ── Minimalist Volume Bar: thin speaker · 3px line · number 0-100 ──────── */
 export function PlayerVolumeBar({
   volume,
   isMuted,
@@ -859,8 +989,8 @@ export function PlayerVolumeBar({
   onChange: (vol: number) => void;
   onToggleMute: () => void;
 }) {
-  const effVol = isMuted ? 0 : volume;
-  const LeftIcon = effVol === 0 ? VolumeX : Volume1;
+  const effVol = Math.round(isMuted ? 0 : Math.max(0, Math.min(100, volume)));
+  const LeftIcon = effVol === 0 ? VolumeX : effVol < 50 ? Volume1 : Volume2;
 
   return (
     <div className="flex w-full items-center gap-2.5">
@@ -868,14 +998,14 @@ export function PlayerVolumeBar({
         type="button"
         onClick={onToggleMute}
         aria-label={isMuted || effVol === 0 ? 'Activar sonido' : 'Silenciar'}
-        className="flex shrink-0 items-center justify-center text-white/62 transition-colors hover:text-white"
+        className="flex h-6 w-6 shrink-0 items-center justify-center text-white/[0.78] transition-colors hover:text-white"
       >
-        <LeftIcon className="h-[14px] w-[14px] fill-current" strokeWidth={1.6} />
+        <LeftIcon className="h-[16px] w-[16px]" strokeWidth={1.8} />
       </button>
 
-      <div className="relative flex flex-1 items-center">
-        <div className="pointer-events-none absolute inset-x-0 h-[4px] overflow-hidden rounded-full bg-white/24">
-          <div className="h-full rounded-full bg-white/88" style={{ width: `${effVol}%` }} />
+      <div className="group/vol relative flex h-6 flex-1 items-center">
+        <div className="pointer-events-none absolute inset-x-0 h-[3px] overflow-hidden rounded-full bg-white/[0.22] transition-[height] duration-150 group-hover/vol:h-[5px]">
+          <div className="h-full rounded-full bg-white/[0.92]" style={{ width: `${effVol}%` }} />
         </div>
         <input
           type="range"
@@ -884,18 +1014,13 @@ export function PlayerVolumeBar({
           value={effVol}
           onChange={(e) => onChange(Number(e.target.value))}
           aria-label="Volumen"
-          className="am-vol-range relative z-10 h-5 w-full"
+          className="am-vol-hairline relative z-10 h-6 w-full cursor-pointer opacity-0"
         />
       </div>
 
-      <button
-        type="button"
-        onClick={() => onChange(100)}
-        aria-label="Volumen máximo"
-        className="flex shrink-0 items-center justify-center text-white/62 transition-colors hover:text-white"
-      >
-        <Volume2 className="h-[16px] w-[16px] fill-current" strokeWidth={1.6} />
-      </button>
+      <span className="w-[26px] shrink-0 text-right tabular-nums text-[12px] font-medium text-white/[0.72]">
+        {effVol}
+      </span>
     </div>
   );
 }

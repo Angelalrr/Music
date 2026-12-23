@@ -132,6 +132,7 @@ export function TvPage() {
   const setTvVideoAspect = useMotionArtworkStore((s) => s.setTvVideoAspect);
 
   const [viewMode, setViewMode] = useState<TvViewMode>('lyrics');
+  const [remotePrefs, setRemotePrefs] = useState({ playerStyle: 'normal' as 'normal' | 'exhale', lyricsOpen: false, immersiveOpen: false, showQueue: false, showClock: false, immersiveParticles: true });
   const [queueOpen, setQueueOpen] = useState(false);
   const [qrOverlayOpen, setQrOverlayOpen] = useState(false);
   const [pairRequest, setPairRequest] = useState<PairRequestState | null>(null);
@@ -142,6 +143,7 @@ export function TvPage() {
   const [focusedControl, setFocusedControl] = useState<TvControlId>('play');
   const [pairDecisionFocus, setPairDecisionFocus] = useState<'reject' | 'accept'>('accept');
   const [queueFocusIdx, setQueueFocusIdx] = useState(0);
+  const remoteLocked = Boolean(currentTrack && !pairRequest && !needsAudioUnlock);
   const [palette, setPalette] = useState<Array<[number, number, number]>>([
     [72, 118, 102],
     [122, 144, 86],
@@ -329,7 +331,7 @@ export function TvPage() {
       setControlsVisible(true);
       if (hideControlsTimerRef.current) window.clearTimeout(hideControlsTimerRef.current);
     } else {
-      showControlsBriefly(viewMode === 'video' ? 3000 : 4000);
+      showControlsBriefly(3500);
     }
   }, [isPlaying, queueOpen, qrOverlayOpen, viewMode, showControlsBriefly]);
 
@@ -457,6 +459,12 @@ export function TvPage() {
           repeat: st.repeat,
           autoPlayInf: st.autoPlay,
           mode: viewMode,
+          playerStyle: remotePrefs.playerStyle,
+          lyricsOpen: remotePrefs.lyricsOpen,
+          immersiveOpen: remotePrefs.immersiveOpen,
+          showQueue: remotePrefs.showQueue,
+          showClock: remotePrefs.showClock,
+          immersiveParticles: remotePrefs.immersiveParticles,
           videoAspect: tvVideoAspect,
           motionArtEnabled: tvMotionEnabled,
           needsAudioUnlock,
@@ -465,7 +473,7 @@ export function TvPage() {
         },
       })
     );
-  }, [viewMode, tvVideoAspect, tvMotionEnabled, needsAudioUnlock, roomName, qrOverlayOpen]);
+  }, [viewMode, remotePrefs, tvVideoAspect, tvMotionEnabled, needsAudioUnlock, roomName, qrOverlayOpen]);
 
   const sendStateRef = useRef(sendStateSnapshot);
   sendStateRef.current = sendStateSnapshot;
@@ -633,6 +641,31 @@ export function TvPage() {
           }
           case 'CMD_SET_MOTION_ART': {
             setTvMotionEnabled(Boolean(msg.enabled));
+            break;
+          }
+          case 'CMD_SYNC_PREFS': {
+            const prefs = msg.prefs && typeof msg.prefs === 'object' ? msg.prefs as Record<string, unknown> : {};
+            setRemotePrefs((prev) => ({
+              ...prev,
+              playerStyle: prefs.playerStyle === 'exhale' ? 'exhale' : prefs.playerStyle === 'normal' ? 'normal' : prev.playerStyle,
+              lyricsOpen: typeof prefs.lyricsOpen === 'boolean' ? prefs.lyricsOpen : prev.lyricsOpen,
+              immersiveOpen: typeof prefs.immersiveOpen === 'boolean' ? prefs.immersiveOpen : prev.immersiveOpen,
+              showQueue: typeof prefs.showQueue === 'boolean' ? prefs.showQueue : prev.showQueue,
+              showClock: typeof prefs.showClock === 'boolean' ? prefs.showClock : prev.showClock,
+              immersiveParticles: typeof prefs.immersiveParticles === 'boolean' ? prefs.immersiveParticles : prev.immersiveParticles,
+            }));
+            if (prefs.mode === 'video' || prefs.mode === 'cover' || prefs.mode === 'lyrics') setViewMode(prefs.mode);
+            else if (typeof prefs.lyricsOpen === 'boolean') setViewMode(prefs.lyricsOpen ? 'lyrics' : 'cover');
+            if (typeof prefs.motionArtEnabled === 'boolean') setTvMotionEnabled(prefs.motionArtEnabled);
+            if (prefs.videoAspect === '1:1' || prefs.videoAspect === '16:9') setTvVideoAspect(prefs.videoAspect);
+            if (typeof prefs.volume === 'number') useMusicStore.getState().setVolume(Math.max(0, Math.min(100, prefs.volume)));
+            if (prefs.repeat === 'off' || prefs.repeat === 'all' || prefs.repeat === 'one') {
+              let safety = 0;
+              while (useMusicStore.getState().repeat !== prefs.repeat && safety < 3) {
+                useMusicStore.getState().cycleRepeat();
+                safety += 1;
+              }
+            }
             break;
           }
           case 'CMD_SET_SHUFFLE':
@@ -821,6 +854,8 @@ export function TvPage() {
         return;
       }
 
+      if (remoteLocked) return;
+
       // Dismiss QR overlay
       if (qrOverlayOpen && (k === 'Escape' || k === 'Backspace')) {
         e.preventDefault();
@@ -858,7 +893,7 @@ export function TvPage() {
 
       // Active playback controls bar
       if (k === 'ArrowLeft' || k === 'ArrowRight' || k === 'ArrowUp' || k === 'ArrowDown' || k === 'Enter' || k === ' ') {
-        showControlsBriefly(viewMode === 'video' ? 3000 : 4000);
+        showControlsBriefly(3500);
       }
 
       if (k === 'ArrowRight') {
@@ -903,6 +938,7 @@ export function TvPage() {
     autoLaunched,
     handleRegenerateCode,
     focusedControl,
+    remoteLocked,
     activateFocusedControl,
     togglePlayPause,
     skipNext,
@@ -941,11 +977,18 @@ export function TvPage() {
   const codeRemaining = pairCodeExpiresAt > 0 ? formatTvCountdown(pairCodeExpiresAt - nowTs) : '5:00';
   const reqRemainingSec = pairRequest ? Math.max(0, Math.ceil((pairRequest.expiresAt - nowTs) / 1000)) : 0;
   const showWaitingScreen = !currentTrack && !autoLaunched;
+  
 
   return (
     <div
-      className="relative h-dvh w-screen overflow-hidden bg-[#111317] text-white select-none"
-      onMouseMove={() => showControlsBriefly(viewMode === 'video' ? 3000 : 4000)}
+      className={`am-tv-root relative h-dvh w-screen overflow-hidden bg-[#111317] text-white select-none ${
+        !controlsVisible && isPlaying && !pairRequest && !qrOverlayOpen && !needsAudioUnlock
+          ? 'np-idle'
+          : ''
+      } ${remoteLocked ? 'cursor-none pointer-events-none' : ''}`}
+      onMouseMove={() => { if (!remoteLocked) showControlsBriefly(3500); }}
+      onPointerMove={() => { if (!remoteLocked) showControlsBriefly(3500); }}
+      onTouchStart={() => { if (!remoteLocked) showControlsBriefly(3500); }}
     >
       {/* Ultra-lightweight 96x96 fluid mesh backdrop (paused in fullscreen 16:9 video to save RAM/CPU) */}
       <TvFluidBackdrop
@@ -971,7 +1014,7 @@ export function TvPage() {
           {/* Top-left Logo + Room Name */}
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#fa243c] text-white shadow-lg">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--am-accent)] text-white shadow-lg">
                 <Disc3 className="h-5 w-5" strokeWidth={2.2} />
               </div>
               <div>
@@ -1068,7 +1111,7 @@ export function TvPage() {
             <Monitor className="h-4 w-4 text-white/85" strokeWidth={2} />
             <span>Salir de TV</span>
           </button>
-          <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[#fa243c] text-white shadow-xl">
+          <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[var(--am-accent)] text-white shadow-xl">
             <Disc3 className="h-8 w-8 animate-spin" style={{ animationDuration: '5s' }} strokeWidth={2} />
           </div>
           <h2 className="text-[28px] font-bold tracking-tight">Conectado con {roomName}</h2>
@@ -1080,7 +1123,8 @@ export function TvPage() {
           SCREEN 8 — Modo LETRAS en TV (Default) & Video 1:1 (Left slot + Lyrics)
          ════════════════════════════════════════════════════════════════ */}
       {currentTrack && (viewMode === 'lyrics' || (viewMode === 'video' && tvVideoAspect === '1:1')) && (
-        <div className="relative z-10 grid h-full w-full grid-cols-[38%_62%] items-center gap-[4vw] p-[clamp(36px,4.2vw,48px)]">
+        <div className={`relative z-10 grid h-full w-full items-center overflow-hidden ${remotePrefs.playerStyle === 'exhale' ? 'grid-cols-[55%_45%]' : 'grid-cols-[38%_62%] gap-[4vw]'} p-[clamp(36px,4.2vw,48px)]`}>
+          {remotePrefs.playerStyle === 'exhale' && <><img src={currentTrack.coverHD || currentTrack.cover} alt="" aria-hidden="true" className="pointer-events-none absolute object-cover" style={{ inset: -60, width: 'calc(100% + 120px)', height: 'calc(100% + 120px)', filter: 'blur(62px) saturate(145%) brightness(0.78)' }} /><div className="pointer-events-none absolute inset-0 bg-black/20" /></>}
           <div className="mx-auto flex w-full max-w-[440px] flex-col items-center">
             {viewMode === 'video' ? (
               <div
@@ -1090,8 +1134,7 @@ export function TvPage() {
               />
             ) : (
               <div
-                className="aspect-square w-full transition-transform duration-500 ease-out"
-                style={{ transform: isPlaying ? 'scale(1)' : 'scale(0.92)' }}
+                className={`aspect-square w-full ${remotePrefs.playerStyle === 'exhale' ? '[mask-image:linear-gradient(to_right,#000_0%,#000_62%,rgba(0,0,0,.45)_84%,transparent_100%)]' : ''}`}
               >
                 <MotionArtwork
                   slot="motion-np"
@@ -1134,7 +1177,7 @@ export function TvPage() {
             </div>
           </div>
 
-          <div className="h-full min-h-0 w-full overflow-hidden">
+          <div className={`relative z-10 h-full min-h-0 w-full overflow-hidden ${remotePrefs.playerStyle === 'exhale' ? 'pl-6' : ''}`}>
             <AmllLyricsView
               lyrics={lyrics}
               loading={lyricsLoading}
@@ -1154,11 +1197,29 @@ export function TvPage() {
           SCREEN 9 — Modo PORTADA en TV
          ════════════════════════════════════════════════════════════════ */}
       {currentTrack && viewMode === 'cover' && (
+        remotePrefs.playerStyle === 'exhale' ? (
+        <div className="relative z-10 h-full w-full overflow-hidden bg-[#071310]">
+          <img src={currentTrack.coverHD || currentTrack.cover} alt="" aria-hidden="true" className="pointer-events-none absolute object-cover" style={{ inset: -60, width: 'calc(100% + 120px)', height: 'calc(100% + 120px)', filter: 'blur(62px) saturate(145%) brightness(0.78)' }} />
+          <img src={currentTrack.coverHD || currentTrack.cover} alt="" aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 h-full w-1/2 object-cover" style={{ objectPosition: 'left center', transform: 'scaleX(-1) scale(1.06)', filter: 'blur(22px) brightness(0.94)', opacity: 0.94 }} />
+          <img src={currentTrack.coverHD || currentTrack.cover} alt="" aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 h-full w-1/2 object-cover" style={{ objectPosition: 'right center', transform: 'scaleX(-1) scale(1.06)', filter: 'blur(22px) brightness(0.94)', opacity: 0.94 }} />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[42%] bg-gradient-to-t from-black/58 via-black/20 to-transparent" />
+          {remotePrefs.showClock && <div className="absolute left-1/2 top-8 -translate-x-1/2 whitespace-nowrap text-[15px] font-semibold text-white/90 [text-shadow:0_1px_12px_rgba(0,0,0,.48)]">{new Date(nowTs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} {new Date(nowTs).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}</div>}
+          <div className="absolute inset-y-0 left-1/2 aspect-square h-full -translate-x-1/2">
+            <MotionArtwork slot="motion-np" isTv artist={currentTrack.artist} title={currentTrack.title} album={currentTrack.album} duration={currentTrack.duration} albumId={currentTrack.albumId} fallbackSrc={currentTrack.coverHD || currentTrack.cover} alt={currentTrack.title} aspect="square" isPlaying={isPlaying} active={!pairRequest && !qrOverlayOpen} roundedClass="rounded-none" className="h-full w-full" />
+          </div>
+          <div className="absolute inset-x-0 bottom-[8%] z-10 mx-auto w-[min(540px,72vw)] text-center text-white [text-shadow:0_1px_12px_rgba(0,0,0,.5)]">
+            <h1 className="truncate text-[clamp(26px,2.4vw,34px)] font-bold">{currentTrack.title}</h1>
+            <p className="truncate text-[clamp(16px,1.6vw,22px)] text-white/75">{currentTrack.artist}{currentTrack.album ? ` — ${currentTrack.album}` : ''}</p>
+            <div className="mt-5 h-[5px] overflow-hidden rounded-full bg-white/35"><div className="h-full rounded-full bg-[#b9dce3]" style={{ width: `${pct}%` }} /></div>
+            <div className="mt-2 flex justify-between text-[13px] tabular-nums text-white/75"><span>{formatDuration(currentTime)}</span><span>{formatRemaining(currentTime, duration)}</span></div>
+            <div className="mt-5 flex items-center justify-center gap-12 text-white"><SkipBack className="h-8 w-8 fill-current" /><span>{isPlaying ? <Pause className="h-11 w-11 fill-current" /> : <Play className="h-11 w-11 fill-current" />}</span><SkipForward className="h-8 w-8 fill-current" /></div>
+          </div>
+        </div>
+        ) : (
         <div className="relative z-10 flex h-full w-full flex-col items-center justify-center p-[clamp(36px,4.2vw,48px)]">
           <div className="flex w-full max-w-[min(56vh,490px)] flex-col items-center">
             <div
-              className="aspect-square w-full transition-transform duration-500 ease-out"
-              style={{ transform: isPlaying ? 'scale(1)' : 'scale(0.92)' }}
+              className="aspect-square w-full"
             >
               <MotionArtwork
                 slot="motion-np"
@@ -1199,6 +1260,7 @@ export function TvPage() {
             </div>
           </div>
         </div>
+        )
       )}
 
       {/* Discreet bottom-left brand watermark during active TV playback */}
@@ -1209,11 +1271,11 @@ export function TvPage() {
       )}
 
       {/* Floating auto-hiding control bar (4s idle on Lyrics/Cover, 3s on Video) */}
-      {currentTrack && controlsVisible && !pairRequest && !needsAudioUnlock && (
+      {currentTrack && controlsVisible && !remoteLocked && !pairRequest && !needsAudioUnlock && (
         <Portal>
           <div
             style={{ zIndex: 'var(--z-np-controls)' }}
-            className="fixed inset-x-0 bottom-8 flex justify-center px-10"
+            className="np-controls fixed inset-x-0 bottom-8 flex justify-center px-10 transition-opacity duration-300"
           >
             {viewMode === 'video' ? (
               <div className="flex w-full max-w-[960px] items-center gap-4 rounded-full border border-white/18 bg-black/76 px-5 py-3 backdrop-blur-xl shadow-[0_18px_50px_rgba(0,0,0,0.55)]">
@@ -1451,7 +1513,7 @@ export function TvPage() {
               <button
                 type="button"
                 onClick={() => handlePairDecision(true)}
-                className={`h-14 rounded-2xl bg-[#fa243c] text-[16px] font-bold text-white transition-transform ${
+                className={`h-14 rounded-2xl bg-[var(--am-accent)] text-[16px] font-bold text-white transition-transform ${
                   pairDecisionFocus === 'accept' ? 'scale-[1.03] ring-4 ring-white' : ''
                 }`}
               >

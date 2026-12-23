@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="referrer" content="strict-origin-when-cross-origin" />
-    <meta name="theme-color" content="#1f1f1f" />
+    <meta name="theme-color" content="#071310" />
     <title>Music</title>
     <meta
       name="description"
@@ -33,16 +33,18 @@
           root.style.colorScheme = theme;
           if (theme === 'dark') {
             root.classList.add('dark');
-            root.style.backgroundColor = '#1f1f1f';
+            root.style.backgroundColor = '#071310';
           } else {
             root.classList.remove('dark');
-            root.style.backgroundColor = '#ffffff';
+            root.style.backgroundColor = '#f8f7f3';
           }
           var meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) meta.setAttribute('content', theme === 'dark' ? '#1f1f1f' : '#ffffff');
+          if (meta) meta.setAttribute('content', theme === 'dark' ? '#071310' : '#f8f7f3');
         } catch (e) {
           document.documentElement.dataset.theme = 'dark';
+          document.documentElement.classList.add('dark');
           document.documentElement.style.colorScheme = 'dark';
+          document.documentElement.style.backgroundColor = '#071310';
         }
       })();
     </script>
@@ -64,7 +66,7 @@
       onerror="window.__musicCastAvailable = false;"
     ></script>
   </head>
-  <body>
+  <body style="background-color:#071310">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -1,4 +1,3 @@
-import { useEffect, useRef } from 'react';
 import {
   Disc3,
   Heart,
@@ -12,8 +11,7 @@ import {
 } from 'lucide-react';
 import { useMusicStore } from '../store/useMusicStore';
 import { resolveCollectionRoute } from '../utils/musicHelpers';
-import { GlassCard } from './liquid-glass';
-import { Portal } from './Portal';
+import { LiquidPopover, POP_ITEM, POP_SEP } from './ui/LiquidPopover';
 
 export function ContextMenu() {
   const menu = useMusicStore((s) => s.contextMenu);
@@ -28,21 +26,6 @@ export function ContextMenu() {
   const openModal = useMusicStore((s) => s.openModal);
   const createStation = useMusicStore((s) => s.createStation);
   const removeTrackFromPlaylist = useMusicStore((s) => s.removeTrackFromPlaylist);
-  const ref = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!menu) return;
-    const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) close();
-    };
-    const onScroll = () => close();
-    document.addEventListener('mousedown', onDown);
-    window.addEventListener('scroll', onScroll, true);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      window.removeEventListener('scroll', onScroll, true);
-    };
-  }, [menu, close]);
 
   if (!menu) return null;
 
@@ -50,29 +33,19 @@ export function ContextMenu() {
   const isFav = favorites.some((t) => t.videoId === track.videoId);
   const inLib = librarySongs.some((t) => t.videoId === track.videoId);
 
-  const menuWidth = 236;
-  const menuHeight = 336;
-  const left = Math.min(Math.max(12, menu.x), window.innerWidth - menuWidth - 12);
-  const top = Math.min(Math.max(12, menu.y), window.innerHeight - menuHeight - 12);
-
-  const itemClass =
-    'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] font-medium text-[var(--am-text)] transition-colors hover:bg-[var(--am-surface-hover)]';
-
   return (
-    <Portal>
-      <div
-        ref={ref}
-        style={{ left, top, width: menuWidth, zIndex: 'var(--z-popovers)' }}
-        className="fixed"
-      >
-      <GlassCard
-        role="menu"
-        blur={12}
-        tint={0.78}
-        optics={{ borderAlpha: 0.14, dark: { borderAlpha: 0.16, tint: 0.76 } }}
-        className="w-full rounded-2xl border border-black/10 p-1.5 text-[var(--am-text)] dark:border-white/[0.14]"
-      >
-      <div className="mb-1 flex items-center gap-2 border-b border-[var(--am-border)] px-2 pb-2 pt-1">
+    <LiquidPopover
+      open={Boolean(menu)}
+      onClose={close}
+      anchor={{ x: menu.x, y: menu.y }}
+      placement="cursor"
+      width={236}
+      estHeight={336}
+      mobileSheet
+      role="menu"
+      testId="context-menu"
+    >
+      <div className="am-pop-header">
         <div className="min-w-0">
           <p className="truncate text-[12.5px] font-semibold text-[var(--am-text)]">{track.title}</p>
           <p className="truncate text-[11px] text-[var(--am-text-secondary)]">{track.artist}</p>
@@ -82,49 +55,49 @@ export function ContextMenu() {
       <button
         type="button"
         role="menuitem"
-        className={itemClass}
+        className={POP_ITEM}
         onClick={() => {
           playTrack(track, [track], 'home');
           close();
         }}
       >
-        <Play className="h-4 w-4 shrink-0 text-[var(--am-accent)]" strokeWidth={2} />
+        <Play className="text-[var(--am-accent)]" strokeWidth={2} />
         <span>Reproducir ahora</span>
       </button>
 
       <button
         type="button"
         role="menuitem"
-        className={itemClass}
+        className={POP_ITEM}
         onClick={() => {
           playNextInQueue(track);
           close();
         }}
       >
-        <ListEnd className="h-4 w-4 shrink-0" strokeWidth={1.85} />
+        <ListEnd strokeWidth={1.85} />
         <span>Reproducir siguiente</span>
       </button>
 
       <button
         type="button"
         role="menuitem"
-        className={itemClass}
+        className={POP_ITEM}
         onClick={() => {
           void createStation({ track });
           close();
         }}
       >
-        <Radio className="h-4 w-4 shrink-0 text-[var(--am-accent)]" strokeWidth={1.85} />
+        <Radio className="text-[var(--am-accent)]" strokeWidth={1.85} />
         <span>Crear estación</span>
       </button>
 
-      <div className="my-1 border-t border-[var(--am-border)]" />
+      <div className={POP_SEP} />
 
       {track.albumId && (
         <button
           type="button"
           role="menuitem"
-          className={itemClass}
+          className={POP_ITEM}
           onClick={() => {
             navigate(
               resolveCollectionRoute(track.albumId!, 'album', {
@@ -135,7 +108,7 @@ export function ContextMenu() {
             close();
           }}
         >
-          <Disc3 className="h-4 w-4 shrink-0" strokeWidth={1.85} />
+          <Disc3 strokeWidth={1.85} />
           <span>Ir al álbum</span>
         </button>
       )}
@@ -144,13 +117,13 @@ export function ContextMenu() {
         <button
           type="button"
           role="menuitem"
-          className={itemClass}
+          className={POP_ITEM}
           onClick={() => {
             navigate({ name: 'artist', id: track.artistId! });
             close();
           }}
         >
-          <User className="h-4 w-4 shrink-0" strokeWidth={1.85} />
+          <User strokeWidth={1.85} />
           <span>Ir al artista</span>
         </button>
       )}
@@ -158,14 +131,14 @@ export function ContextMenu() {
       <button
         type="button"
         role="menuitem"
-        className={itemClass}
+        className={POP_ITEM}
         onClick={() => {
           toggleFavorite(track);
           close();
         }}
       >
         <Heart
-          className={`h-4 w-4 shrink-0 ${isFav ? 'fill-[var(--am-accent)] text-[var(--am-accent)]' : ''}`}
+          className={isFav ? 'fill-[var(--am-accent)] text-[var(--am-accent)]' : ''}
           strokeWidth={1.85}
         />
         <span>{isFav ? 'Quitar de Favoritos' : 'Agregar a Favoritos'}</span>
@@ -174,47 +147,47 @@ export function ContextMenu() {
       <button
         type="button"
         role="menuitem"
-        className={itemClass}
+        className={POP_ITEM}
         onClick={() => {
           toggleLibrarySong(track);
           close();
         }}
       >
-        <PlusCircle className="h-4 w-4 shrink-0" strokeWidth={1.85} />
+        <PlusCircle strokeWidth={1.85} />
         <span>{inLib ? 'Quitar de biblioteca' : 'Guardar en biblioteca'}</span>
       </button>
 
       <button
         type="button"
         role="menuitem"
-        className={itemClass}
+        className={POP_ITEM}
         onClick={() => {
+          close();
           openModal({ type: 'add-to-playlist', track });
         }}
       >
-        <ListPlus className="h-4 w-4 shrink-0" strokeWidth={1.85} />
+        <ListPlus strokeWidth={1.85} />
         <span>Agregar a playlist</span>
       </button>
 
       {playlistId && (
         <>
-          <div className="my-1 border-t border-[var(--am-border)]" />
+          <div className={POP_SEP} />
           <button
             type="button"
             role="menuitem"
-            className={`${itemClass} text-[var(--am-accent)]`}
+            data-destructive="true"
+            className={POP_ITEM}
             onClick={() => {
               removeTrackFromPlaylist(playlistId, track.videoId);
               close();
             }}
           >
-            <Trash2 className="h-4 w-4 shrink-0" strokeWidth={1.85} />
+            <Trash2 strokeWidth={1.85} />
             <span>Quitar de esta playlist</span>
           </button>
         </>
       )}
-      </GlassCard>
-      </div>
-    </Portal>
+    </LiquidPopover>
   );
 }

@@ -133,6 +133,36 @@ export const api = {
     return apiGet<{ tracks: Track[] }>(`/api/playlist-recommendations?${qs.toString()}`, signal);
   },
 
+  async smartRecommendations(input: {
+    contextType: 'playlist' | 'album';
+    contextTitle: string;
+    contextArtists: { name: string; browseId?: string }[];
+    contextTrackIds: string[];
+    userTopArtists: { name: string; browseId?: string }[];
+    userTopTrackIds: string[];
+    favoriteIds: string[];
+    preferredGenres: string[];
+    country: string;
+    excludeIds: string[];
+    limit: number;
+  }, signal?: AbortSignal) {
+    const res = await fetch('/api/recommendations/smart', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+      signal,
+    });
+    const ct = res.headers.get('content-type') || '';
+    if (!ct.includes('application/json')) {
+      const txt = await res.text();
+      console.error('smartRecommendations non-JSON', res.url, res.status, txt.slice(0, 200));
+      throw new Error(`Respuesta no JSON (${res.status})`);
+    }
+    const data = (await res.json()) as any;
+    if (!res.ok || !data.ok) throw new Error((data as { error?: string }).error || `Error ${res.status}`);
+    return data as { ok: true; tracks: Track[]; stats: Record<string, number> };
+  },
+
   lyrics(
     params: {
       artist: string;
@@ -257,6 +287,45 @@ export const api = {
       throw new Error((data as ApiErr).error || 'No se pudo limpiar la caché.');
     }
     return true;
+  },
+
+  async importPlaylist(url: string, signal?: AbortSignal) {
+    const res = await fetch('/api/import/playlist', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }),
+      signal,
+    });
+    const ct = res.headers.get('content-type') || '';
+    if (!ct.includes('application/json')) {
+      const txt = await res.text();
+      console.error('importPlaylist non-JSON', res.url, res.status, txt.slice(0, 200));
+      throw new Error(`Respuesta no JSON (${res.status})`);
+    }
+    const data = (await res.json()) as any;
+    if (!res.ok || !data.ok) {
+      console.error('importPlaylist failed', res.url, res.status, JSON.stringify(data).slice(0, 200));
+      throw new Error((data as ApiErr).error || `Error ${res.status}`);
+    }
+    return data;
+  },
+
+  async resolveImportedTracks(tracks: Array<{ title: string; artist: string; album?: string }>, signal?: AbortSignal) {
+    const res = await fetch('/api/import/resolve-tracks', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tracks }),
+      signal,
+    });
+    const ct = res.headers.get('content-type') || '';
+    if (!ct.includes('application/json')) {
+      const txt = await res.text();
+      console.error('resolveImportedTracks non-JSON', res.url, res.status, txt.slice(0, 200));
+      throw new Error(`Respuesta no JSON (${res.status})`);
+    }
+    const data = (await res.json()) as any;
+    if (!res.ok || !data.ok) throw new Error((data as ApiErr).error || `Error ${res.status}`);
+    return data.tracks as Track[];
   },
 
   async createAiPlaylist(prompt: string, signal?: AbortSignal) {

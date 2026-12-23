@@ -3,7 +3,7 @@ export function ExplicitBadge() {
     <span
       title="Explícito"
       aria-label="Explícito"
-      className="inline-flex h-[13px] w-[13px] shrink-0 items-center justify-center rounded-[2.5px] bg-[var(--am-text-tertiary)] text-[8.5px] font-bold leading-none text-white dark:text-[#1f1f1f] select-none"
+      className="inline-flex h-[14px] w-[14px] shrink-0 items-center justify-center rounded-[2px] bg-white/[0.92] text-[9px] font-bold leading-none text-[#202124] select-none"
     >
       E
     </span>

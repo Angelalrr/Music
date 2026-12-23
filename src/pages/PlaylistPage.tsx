@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Reorder, useDragControls } from 'framer-motion';
+import { motion, Reorder, useDragControls } from 'framer-motion';
 import {
   ArrowDown,
   ArrowUp,
@@ -13,11 +13,14 @@ import {
 import type { PlaylistDetail, Track } from '../types/music';
 import { api } from '../utils/api';
 import {
+  extractDominantColor,
   formatTotalMinutes,
   resolveCollectionRoute,
   shufflePreserveCurrent,
 } from '../utils/musicHelpers';
+import { useTileExpand } from '../utils/tileTransition';
 import { useMusicStore } from '../store/useMusicStore';
+import { ShuffleIcon } from '../components/ShuffleIcon';
 import { Artwork } from '../components/Artwork';
 import { ArtistLinks } from '../components/ArtistLinks';
 import { ExplicitBadge } from '../components/ExplicitBadge';
@@ -105,6 +108,27 @@ export function PlaylistPage({ mode, id }: PlaylistPageProps) {
   const openModal = useMusicStore((s) => s.openModal);
   const deletePlaylist = useMusicStore((s) => s.deletePlaylist);
   const reorderPlaylistTracks = useMusicStore((s) => s.reorderPlaylistTracks);
+  const expand = useTileExpand();
+  const [washRgb, setWashRgb] = useState<[number, number, number] | null>(null);
+
+  // "Canciones que te gustan": tint the top of the page with the cover colour
+  const washTrack =
+    mode === 'favorites'
+      ? favorites.find((t) => t.videoId === currentId) ?? favorites[0]
+      : undefined;
+  useEffect(() => {
+    if (!washTrack?.cover) {
+      setWashRgb(null);
+      return;
+    }
+    let alive = true;
+    void extractDominantColor(washTrack.cover, washTrack.title || '').then((c) => {
+      if (alive) setWashRgb(c);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [washTrack?.cover, washTrack?.title]);
 
   useEffect(() => {
     setSortKey('default');
@@ -274,6 +298,14 @@ export function PlaylistPage({ mode, id }: PlaylistPageProps) {
     playTrack(shuffled[0], shuffled, 'playlist');
   };
 
+  const handleSmartShuffle = () => {
+    if (sortedTracks.length === 0) return;
+    playTrack(sortedTracks[0], sortedTracks, 'playlist');
+    setTimeout(() => {
+      void useMusicStore.getState().setShuffleMode('smart');
+    }, 0);
+  };
+
   const totalMeta = [
     rawTracks.length > 0 ? `${rawTracks.length} canciones` : '',
     formatTotalMinutes(rawTracks),
@@ -400,7 +432,25 @@ export function PlaylistPage({ mode, id }: PlaylistPageProps) {
   };
 
   return (
-    <div className="space-y-8 pb-36 pt-2">
+    <motion.div
+      ref={expand.ref}
+      initial={expand.initial}
+      animate={expand.animate}
+      transition={expand.transition}
+      className="relative isolate space-y-8 pb-36 pt-2"
+    >
+      {mode === 'favorites' && washRgb && (
+        <div
+          aria-hidden="true"
+          className="am-favorites-wash"
+          style={{
+            background: `linear-gradient(180deg, rgba(${washRgb[0]},${washRgb[1]},${washRgb[2]},0.42) 0%, rgba(${washRgb[0]},${washRgb[1]},${washRgb[2]},0.16) 42%, rgba(7,19,16,0) 100%), radial-gradient(70% 60% at 18% 0%, rgba(${washRgb[0]},${washRgb[1]},${washRgb[2]},0.38), transparent 72%)`,
+            maskImage: 'linear-gradient(to bottom, #000 55%, transparent 100%)',
+            WebkitMaskImage: 'linear-gradient(to bottom, #000 55%, transparent 100%)',
+          }}
+        />
+      )}
+      <div className="relative z-10 space-y-8">
       {/* Header */}
       <div className="flex flex-col gap-6 sm:flex-row sm:items-end">
         <PlaylistCover
@@ -434,7 +484,7 @@ export function PlaylistPage({ mode, id }: PlaylistPageProps) {
               icon={<Play className="h-3.5 w-3.5 fill-white" strokeWidth={2} />}
               iconPosition="start"
               onClick={handlePlayAll}
-              className="h-9 rounded-full bg-[#fa243c] px-5 text-[13.5px] font-semibold text-white hover:bg-[#e11d34]"
+              className="h-9 rounded-full bg-[var(--am-accent)] px-5 text-[13.5px] font-semibold text-white hover:bg-[var(--am-accent-hover)]"
             >
               Reproducir
             </GlassButton>
@@ -449,6 +499,18 @@ export function PlaylistPage({ mode, id }: PlaylistPageProps) {
               className="h-9 rounded-full px-5 text-[13.5px] font-semibold text-[var(--am-accent)]"
             >
               Aleatoria
+            </GlassButton>
+            <GlassButton
+              type="button"
+              material="clear"
+              size="sm"
+              disabled={rawTracks.length === 0}
+              icon={<ShuffleIcon mode="smart" className="h-3.5 w-3.5" />}
+              iconPosition="start"
+              onClick={handleSmartShuffle}
+              className="h-9 rounded-full px-5 text-[13.5px] font-semibold text-[var(--am-accent)]"
+            >
+              Smart Shuffle ✨
             </GlassButton>
 
             {mode === 'user-playlist' && userPl && (
@@ -593,6 +655,7 @@ export function PlaylistPage({ mode, id }: PlaylistPageProps) {
           )}
         </div>
       )}
-    </div>
+      </div>
+    </motion.div>
   );
 }

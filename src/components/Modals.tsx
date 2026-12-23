@@ -11,9 +11,45 @@ import { GlassCard } from './liquid-glass';
 import { Switch } from './liquid-glass/controls/Switch';
 import { getDeviceOverride, setDeviceOverride, type DeviceOverride } from '../utils/device';
 import { Portal } from './Portal';
+
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let inQuotes = false;
+  let i = 0;
+  const pushField = () => { row.push(field); field = ''; };
+  const pushRow = () => { if (row.length > 0) rows.push(row); row = []; };
+  while (i < text.length) {
+    const c = text[i];
+    if (inQuotes) {
+      if (c === '"') {
+        if (text[i + 1] === '"') { field += '"'; i += 2; continue; }
+        inQuotes = false; i++; continue;
+      }
+      field += c; i++; continue;
+    }
+    if (c === '"') { inQuotes = true; i++; continue; }
+    if (c === ',') { pushField(); i++; continue; }
+    if (c === '\n') { pushField(); pushRow(); i++; continue; }
+    if (c === '\r') { i++; continue; }
+    field += c; i++;
+  }
+  if (field.length > 0 || row.length > 0) { pushField(); pushRow(); }
+  return rows;
+}
 import { MotionArtworkSettingsPanel } from './MotionArtworkSettingsPanel';
 import { COUNTRY_NAMES, COUNTRY_OPTIONS, useTasteProfile } from '../store/tasteProfile';
 import type { CountryCode } from '../types/music';
+import {
+  NP_SETTINGS_EVENT,
+  NP_TYPE_STYLE_LABEL,
+  readNpSettings,
+  writeNpSettings,
+  type ImmersiveTypeStyle,
+  type NpClockFormat,
+  type NpSettings,
+} from '../utils/npModes';
 
 const SLEEP_OPTIONS: Array<{ id: SleepTimerMode; label: string }> = [
   { id: 'off', label: 'Desactivado' },
@@ -45,17 +81,49 @@ export function Modals() {
   const detectedCountry = useTasteProfile((s) => s.detectedCountry);
   const setCountryOverride = useTasteProfile((s) => s.setCountryOverride);
   const isDark = theme === 'dark';
+  const [isSmall, setIsSmall] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth < 640
+  );
+
+  useEffect(() => {
+    const onResize = () => setIsSmall(window.innerWidth < 640);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [aiPrompt, setAiPrompt] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState('');
+  const [importTab, setImportTab] = useState<'link' | 'csv'>('link');
+  const [importUrl, setImportUrl] = useState('');
+  const [importProgress, setImportProgress] = useState('');
+  const [importLoading, setImportLoading] = useState(false);
+  const [importError, setImportError] = useState('');
+  const [importName, setImportName] = useState('');
+  const [csvFile, setCsvFile] = useState<File | null>(null);
   const [deviceMode, setDeviceMode] = useState<DeviceOverride>(() => getDeviceOverride());
+  const [accentMode, setAccentMode] = useState<'dynamic' | 'fixed'>(() =>
+    (localStorage.getItem('am-accent-mode') as 'dynamic' | 'fixed') || 'fixed'
+  );
+  const [npBgMode, setNpBgMode] = useState<'fluid' | 'tinted'>(() =>
+    (localStorage.getItem('am-np-bg') as 'fluid' | 'tinted') || 'fluid'
+  );
+  const [npCfg, setNpCfg] = useState<NpSettings>(() => readNpSettings());
+  const updateNpCfg = (patch: Partial<NpSettings>) => {
+    writeNpSettings(patch);
+    const next = { ...npCfg, ...patch };
+    setNpCfg(next);
+    window.dispatchEvent(new CustomEvent(NP_SETTINGS_EVENT, { detail: patch }));
+  };
 
   useEffect(() => {
     if (!modal) return;
     setAiError('');
+    if (modal.type === 'settings') {
+      setNpCfg(readNpSettings());
+    }
     if (modal.type === 'create-playlist') {
       setName('');
       setDescription('');
@@ -136,19 +204,26 @@ export function Modals() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={closeModal}
-            style={{ zIndex: 'var(--z-modals)' }}
-            className="fixed inset-0 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm"
+            style={{
+              zIndex: 'var(--z-modals)',
+              padding: 'max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom))',
+            }}
+            className="fixed inset-0 flex items-center justify-center max-md:items-end bg-black/55 backdrop-blur-sm"
           >
           <motion.div
             key={modal.type}
             role="dialog"
             aria-modal="true"
-            initial={{ opacity: 0, scale: 0.94, y: 12 }}
+            initial={isSmall ? { opacity: 0, y: '100%' } : { opacity: 0, scale: 0.94, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 10 }}
-            transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+            exit={isSmall ? { opacity: 0, y: '100%' } : { opacity: 0, scale: 0.95, y: 10 }}
+            transition={
+              isSmall
+                ? { type: 'spring', stiffness: 380, damping: 38, mass: 0.85 }
+                : { type: 'spring', stiffness: 420, damping: 32 }
+            }
             onClick={(e) => e.stopPropagation()}
-            className={`w-full ${
+            className={`w-full max-md:w-full ${
               modal.type === 'share-lyrics'
                 ? 'max-w-[740px]'
                 : modal.type === 'settings'
@@ -164,7 +239,7 @@ export function Modals() {
                 borderAlpha: isDark ? 0.16 : 0.14,
                 dark: { tintColor: isDark ? '#1c1c20' : '#ffffff', borderAlpha: isDark ? 0.16 : 0.14, tint: 0.94 },
               }}
-              className="max-h-[88dvh] w-full overflow-y-auto am-scroll rounded-3xl border border-black/10 bg-white/95 p-6 text-[var(--am-text)] shadow-[0_24px_64px_rgba(0,0,0,0.32)] dark:border-white/[0.14] dark:bg-[#1c1c20]/94"
+              className={modal?.type === 'settings' ? 'am-settings-modal ex-glass min-h-0 w-full overflow-hidden flex flex-col rounded-3xl p-6 text-[var(--ex-text)] max-md:rounded-b-none' : 'ex-glass max-h-[88dvh] w-full overflow-y-auto am-scroll rounded-3xl p-6 text-[var(--ex-text)]'}
             >
               {/* Share Lyrics Card Editor */}
               {modal.type === 'share-lyrics' && (
@@ -372,11 +447,163 @@ export function Modals() {
               </form>
             )}
 
-            {/* Settings (Export/Import JSON) */}
-            {modal.type === 'settings' && (
+            {/* Import Playlist */}
+            {modal.type === 'import-playlist' && (
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <h2 className="text-[18px] font-bold tracking-tight">Ajustes de biblioteca</h2>
+                  <h2 className="text-[18px] font-bold tracking-tight">Importar playlist</h2>
+                  <button type="button" onClick={closeModal} aria-label="Cerrar" className="rounded-full p-1 text-[var(--am-text-secondary)] hover:bg-[var(--am-surface-hover)]">
+                    <X className="h-4 w-4" strokeWidth={2} />
+                  </button>
+                </div>
+
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => setImportTab('link')} className={`rounded-full px-3 py-1.5 text-[12.5px] font-semibold ${importTab === 'link' ? 'bg-[var(--am-accent)] text-white' : 'bg-[var(--am-surface)] text-[var(--am-text-secondary)]'}`}>Por enlace</button>
+                  <button type="button" onClick={() => setImportTab('csv')} className={`rounded-full px-3 py-1.5 text-[12.5px] font-semibold ${importTab === 'csv' ? 'bg-[var(--am-accent)] text-white' : 'bg-[var(--am-surface)] text-[var(--am-text-secondary)]'}`}>Archivo .CSV</button>
+                </div>
+
+                {importTab === 'link' && (
+                  <div className="space-y-3">
+                    <input
+                      type="url"
+                      value={importUrl}
+                      onChange={(e) => setImportUrl(e.target.value)}
+                      placeholder="https://...playlist?list=... o open.spotify.com/playlist/..."
+                      className="h-10 w-full rounded-lg border border-[var(--am-border-strong)] bg-[var(--am-surface)] px-3 text-[14px] text-[var(--am-text)] placeholder:text-[var(--am-text-tertiary)] focus:border-[var(--am-accent)] focus:outline-none"
+                    />
+                    {importProgress && <p className="text-[12.5px] text-[var(--am-text-secondary)]">{importProgress}</p>}
+                    {importError && <p className="text-[12.5px] text-[var(--am-accent)]">{importError}</p>}
+                    <div className="flex justify-end gap-2">
+                      <button type="button" onClick={closeModal} className="rounded-lg px-4 py-2 text-[13.5px] font-medium text-[var(--am-text-secondary)] hover:bg-[var(--am-surface-hover)]">Cancelar</button>
+                      <button
+                        type="button"
+                        disabled={importLoading || !importUrl.trim()}
+                        onClick={async () => {
+                          const url = importUrl.trim();
+                          setImportLoading(true);
+                          setImportError('');
+                          setImportProgress('Importando...');
+                          try {
+                            let tracks: any[] = [];
+                            let name = importName || 'Playlist importada';
+                            let partialMsg = '';
+                            const res = await api.importPlaylist(url);
+                            name = res.name || name;
+                            if (res.platform === 'spotify') {
+                              setImportProgress(`Resolviendo 0 / ${res.tracks.length}...`);
+                              const resolved = await api.resolveImportedTracks(res.tracks);
+                              tracks = resolved;
+                              setImportProgress(`Resolviendo ${resolved.length} / ${res.tracks.length}...`);
+                              if (res.truncated || res.partial) {
+                                partialMsg = `Se importaron las primeras ${res.tracks.length} de ${res.totalCount}. Para traer las ${res.totalCount} completas, expórtala gratis en exportify.app y súbela en la pestaña Archivo .CSV.`;
+                              }
+                            } else {
+                              tracks = res.tracks;
+                              setImportProgress(`Importando ${tracks.length} / ${tracks.length}...`);
+                            }
+                            if (tracks.length === 0) throw new Error('No se encontraron canciones.');
+                            const created = createPlaylist(name, '', tracks as any);
+                            closeModal();
+                            navigate({ name: 'user-playlist', id: created.id });
+                            if (partialMsg) showToast({ message: partialMsg });
+                            else showToast({ message: `Playlist importada: ${tracks.length} canciones` });
+                          } catch (err: unknown) {
+                            setImportError(err instanceof Error ? err.message : 'Error importando.');
+                          } finally {
+                            setImportLoading(false);
+                            setImportProgress('');
+                          }
+                        }}
+                        className="inline-flex items-center gap-2 rounded-lg bg-[var(--am-accent)] px-4 py-2 text-[13.5px] font-semibold text-white transition-colors hover:bg-[var(--am-accent-hover)] disabled:opacity-60"
+                      >
+                        {importLoading && <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2} />}
+                        <span>{importLoading ? 'Importando...' : 'Importar'}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {importTab === 'csv' && (
+                  <div className="space-y-3">
+                    <a href="https://exportify.app/" target="_blank" rel="noreferrer" className="text-[12.5px] font-semibold text-[var(--am-accent)] hover:underline">Exportar gratis desde exportify.app ↗</a>
+                    <input
+                      type="file"
+                      accept=".csv,text/csv"
+                      onChange={(e) => setCsvFile(e.target.files?.[0] ?? null)}
+                      className="block w-full text-[13px]"
+                    />
+                    <input
+                      type="text"
+                      value={importName}
+                      onChange={(e) => setImportName(e.target.value)}
+                      placeholder="Nombre de la playlist (del archivo si vacío)"
+                      className="h-10 w-full rounded-lg border border-[var(--am-border-strong)] bg-[var(--am-surface)] px-3 text-[14px] text-[var(--am-text)] placeholder:text-[var(--am-text-tertiary)] focus:border-[var(--am-accent)] focus:outline-none"
+                    />
+                    {importProgress && <p className="text-[12.5px] text-[var(--am-text-secondary)]">{importProgress}</p>}
+                    {importError && <p className="text-[12.5px] text-[var(--am-accent)]">{importError}</p>}
+                    <div className="flex justify-end gap-2">
+                      <button type="button" onClick={closeModal} className="rounded-lg px-4 py-2 text-[13.5px] font-medium text-[var(--am-text-secondary)] hover:bg-[var(--am-surface-hover)]">Cancelar</button>
+                      <button
+                        type="button"
+                        disabled={importLoading || !csvFile}
+                        onClick={async () => {
+                          if (!csvFile) return;
+                          setImportLoading(true);
+                          setImportError('');
+                          try {
+                            const text = await csvFile.text();
+                            // simple RFC4180-ish parse
+                            const rows = parseCsv(text);
+                            const header = rows[0] || [];
+                            const idx = (name: string) => header.findIndex((h) => h.trim().toLowerCase() === name.toLowerCase());
+                            const iTrack = idx('Track Name');
+                            const iArtist = idx('Artist Name(s)');
+                            const iAlbum = idx('Album Name');
+                            const iDur = idx('Duration (ms)');
+                            const iIsrc = idx('ISRC');
+                            const dataRows = rows.slice(1).filter((r) => r.length > 1);
+                            const nameFromFile = csvFile.name.replace(/\.csv$/i, '');
+                            const playlistName = importName.trim() || nameFromFile;
+                            const total = dataRows.length;
+                            const raw = dataRows
+                              .map((r) => ({
+                                title: (iTrack >= 0 ? r[iTrack] : '').trim(),
+                                artist: (iArtist >= 0 ? r[iArtist] : '').trim(),
+                                album: iAlbum >= 0 ? r[iAlbum] : undefined,
+                              }))
+                              .filter((x) => x.title);
+                            setImportProgress(`Resolviendo 0 / ${raw.length}...`);
+                            const resolved = await api.resolveImportedTracks(raw);
+                            setImportProgress(`Resolviendo ${resolved.length} / ${raw.length}...`);
+                            if (resolved.length === 0) throw new Error('No se resolvió ninguna canción.');
+                            const created = createPlaylist(playlistName, '', resolved as any);
+                            closeModal();
+                            navigate({ name: 'user-playlist', id: created.id });
+                            const skipped = total - resolved.length;
+                            showToast({ message: `Importadas ${resolved.length} canciones${skipped > 0 ? ` · ${skipped} omitidas` : ''}` });
+                          } catch (err: unknown) {
+                            setImportError(err instanceof Error ? err.message : 'Error importando CSV.');
+                          } finally {
+                            setImportLoading(false);
+                            setImportProgress('');
+                          }
+                        }}
+                        className="inline-flex items-center gap-2 rounded-lg bg-[var(--am-accent)] px-4 py-2 text-[13.5px] font-semibold text-white transition-colors hover:bg-[var(--am-accent-hover)] disabled:opacity-60"
+                      >
+                        {importLoading && <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2} />}
+                        <span>{importLoading ? 'Importando...' : 'Importar CSV'}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Settings (Export/Import JSON) */}
+            {modal.type === 'settings' && (
+              <>
+                <div className="flex shrink-0 items-center justify-between">
+                  <h2 className="text-[18px] font-bold tracking-tight">Ajustes</h2>
                   <button
                     type="button"
                     onClick={closeModal}
@@ -387,7 +614,9 @@ export function Modals() {
                   </button>
                 </div>
 
-                <p className="text-[13px] text-[var(--am-text-secondary)]">
+                <div className="mt-3 flex-1 min-h-0 overflow-y-auto am-scroll pr-1">
+                  <div className="space-y-4">
+                    <p className="text-[13px] text-[var(--am-text-secondary)]">
                   Tu biblioteca, favoritos y playlists se guardan en este navegador. Puedes exportarlos o restaurarlos en formato JSON.
                 </p>
 
@@ -423,7 +652,7 @@ export function Modals() {
                       onChange={() => toggleFadeEnabled()}
                       label=""
                       size="sm"
-                      color="#fa243c"
+                      color="var(--am-accent)"
                     />
                   </div>
 
@@ -531,6 +760,176 @@ export function Modals() {
                   </div>
                 </div>
 
+                {/* Appearance: Accent color */}
+                <div className="space-y-2 border-t border-[var(--am-border)] pt-4">
+                  <p className="text-[13px] font-semibold text-[var(--am-text)]">Color de acento</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        { id: 'dynamic', label: 'Dinámico según la carátula' },
+                        { id: 'fixed', label: 'Esmeralda Exhale fijo' },
+                      ] as Array<{ id: 'dynamic' | 'fixed'; label: string }>
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setAccentMode(opt.id);
+                          localStorage.setItem('am-accent-mode', opt.id);
+                          window.dispatchEvent(new CustomEvent('am:accent-mode', { detail: opt.id }));
+                          showToast({ message: `Color de acento: ${opt.label}` });
+                        }}
+                        className={`rounded-full px-3 py-1 text-[12px] font-semibold transition-colors ${
+                          accentMode === opt.id
+                            ? 'bg-[var(--am-accent)] text-white'
+                            : 'bg-[var(--am-surface)] text-[var(--am-text-secondary)] hover:bg-[var(--am-surface-hover)] hover:text-[var(--am-text)]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Appearance: Now Playing background */}
+                <div className="space-y-2 border-t border-[var(--am-border)] pt-4">
+                  <p className="text-[13px] font-semibold text-[var(--am-text)]">Fondo de Reproduciendo ahora</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        { id: 'fluid', label: 'Fluido en movimiento' },
+                        { id: 'tinted', label: 'Tintado suave' },
+                      ] as Array<{ id: 'fluid' | 'tinted'; label: string }>
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setNpBgMode(opt.id);
+                          localStorage.setItem('am-np-bg', opt.id);
+                          window.dispatchEvent(new CustomEvent('am:np-bg', { detail: opt.id }));
+                          showToast({ message: `Fondo: ${opt.label}` });
+                        }}
+                        className={`rounded-full px-3 py-1 text-[12px] font-semibold transition-colors ${
+                          npBgMode === opt.id
+                            ? 'bg-[var(--am-accent)] text-white'
+                            : 'bg-[var(--am-surface)] text-[var(--am-text-secondary)] hover:bg-[var(--am-surface-hover)] hover:text-[var(--am-text)]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* One persisted player style; Exhale-only visual options follow. */}
+                <div className="space-y-3 border-t border-[var(--am-border)] pt-4">
+                  <p className="text-[13px] font-semibold text-[var(--am-text)]">
+                    Reproductor · Reproduciendo ahora
+                  </p>
+                  <div className="space-y-2">
+                    <p className="text-[12.5px] font-medium text-[var(--am-text-secondary)]">Tipo de reproductor</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {([
+                        { id: 'normal', label: 'Normal' },
+                        { id: 'exhale', label: 'Exhale' },
+                      ] as const).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            updateNpCfg({ playerStyle: opt.id });
+                            showToast({ message: `Tipo de reproductor: ${opt.label}` });
+                          }}
+                          className={`rounded-full px-3 py-1 text-[12px] font-semibold transition-colors ${
+                            npCfg.playerStyle === opt.id
+                              ? 'bg-[var(--am-accent)] text-white'
+                              : 'bg-[var(--am-surface)] text-[var(--am-text-secondary)] hover:bg-[var(--am-surface-hover)] hover:text-[var(--am-text)]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {npCfg.playerStyle === 'exhale' && (
+                    <div className="space-y-3 rounded-2xl border border-[var(--am-border)] bg-[var(--am-surface)]/50 p-3">
+                      <div className="flex items-center justify-between gap-4">
+                        <p className="text-[12.5px] font-medium text-[var(--am-text)]">
+                          Mostrar reloj y fecha
+                        </p>
+                        <Switch
+                          checked={npCfg.showClock}
+                          onChange={() => updateNpCfg({ showClock: !npCfg.showClock })}
+                          label=""
+                          size="sm"
+                          color="var(--am-accent)"
+                        />
+                      </div>
+                      <div className="flex items-center justify-between gap-4">
+                        <div className="min-w-0">
+                          <p className="text-[12.5px] font-medium text-[var(--am-text)]">
+                            Ondas y partículas en Immersive
+                          </p>
+                          <p className="text-[11.5px] text-[var(--am-text-secondary)]">
+                            Apágalas en móviles lentos o TV (0% gasto extra).
+                          </p>
+                        </div>
+                        <Switch
+                          checked={npCfg.wavesEnabled}
+                          onChange={() => updateNpCfg({ wavesEnabled: !npCfg.wavesEnabled })}
+                          label=""
+                          size="sm"
+                          color="var(--am-accent)"
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <p className="text-[12px] font-medium text-[var(--am-text-secondary)]">
+                          Estilo tipográfico
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {(['mixed', 'bold', 'serif'] as ImmersiveTypeStyle[]).map((style) => (
+                            <button
+                              key={style}
+                              type="button"
+                              onClick={() => updateNpCfg({ typeStyle: style })}
+                              className={`rounded-full px-3 py-1 text-[12px] font-semibold transition-colors ${
+                                npCfg.typeStyle === style
+                                  ? 'bg-[var(--am-accent)] text-white'
+                                  : 'bg-[var(--am-surface)] text-[var(--am-text-secondary)] hover:bg-[var(--am-surface-hover)] hover:text-[var(--am-text)]'
+                              }`}
+                            >
+                              {NP_TYPE_STYLE_LABEL[style]}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="space-y-1.5">
+                        <p className="text-[12px] font-medium text-[var(--am-text-secondary)]">
+                          Formato de reloj
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {(['12', '24'] as NpClockFormat[]).map((fmt) => (
+                            <button
+                              key={fmt}
+                              type="button"
+                              onClick={() => updateNpCfg({ clockFormat: fmt })}
+                              className={`rounded-full px-3 py-1 text-[12px] font-semibold transition-colors ${
+                                npCfg.clockFormat === fmt
+                                  ? 'bg-[var(--am-accent)] text-white'
+                                  : 'bg-[var(--am-surface)] text-[var(--am-text-secondary)] hover:bg-[var(--am-surface-hover)] hover:text-[var(--am-text)]'
+                              }`}
+                            >
+                              {fmt}h
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 <MotionArtworkSettingsPanel onNotify={(message) => showToast({ message })} />
 
                 <LyricsProvidersPanel />
@@ -538,7 +937,18 @@ export function Modals() {
                 <div className="border-t border-[var(--am-border)] pt-3 text-[12px] text-[var(--am-text-tertiary)]">
                   Atajos: Espacio (Reproducir/Pausa) · Cmd/Ctrl+K (Buscar) · L (Letras) · S (Aleatoria) · R (Repetir) · M (Silenciar)
                 </div>
-              </div>
+                  </div>
+                </div>
+                <div className="mt-3 flex shrink-0 items-center justify-end gap-2 border-t border-[var(--am-border)] pt-3">
+                  <button
+                    type="button"
+                    onClick={closeModal}
+                    className="rounded-full bg-[var(--am-accent)] px-5 py-2 text-[13.5px] font-semibold text-white transition-colors hover:bg-[var(--am-accent-hover)]"
+                  >
+                    Listo
+                  </button>
+                </div>
+              </>
             )}
             </GlassCard>
           </motion.div>

@@ -4,6 +4,7 @@ import { useMusicStore } from '../store/useMusicStore';
 import { Artwork } from './Artwork';
 import { ExplicitBadge } from './ExplicitBadge';
 import { EqualizerBars } from './EqualizerBars';
+import { captureTileOrigin } from '../utils/tileTransition';
 
 interface CompactTrackRowProps {
   track: Track;
@@ -139,6 +140,7 @@ interface MediaCardProps {
   isExplicit?: boolean;
   onClick: () => void;
   onPlayClick?: (e: React.MouseEvent) => void;
+  onMoreClick?: (e: React.MouseEvent) => void;
   circle?: boolean;
   widthClass?: string;
 }
@@ -150,6 +152,7 @@ export function MediaCard({
   isExplicit = false,
   onClick,
   onPlayClick,
+  onMoreClick,
   circle = false,
   widthClass = 'w-[176px] sm:w-[186px]',
 }: MediaCardProps) {
@@ -157,7 +160,10 @@ export function MediaCard({
     <div className={`group shrink-0 ${widthClass}`}>
       <button
         type="button"
-        onClick={onClick}
+        onClick={(e) => {
+          captureTileOrigin(e.currentTarget);
+          onClick();
+        }}
         className="block w-full text-left focus-visible:outline-[var(--am-accent)]"
       >
         <Artwork
@@ -167,6 +173,28 @@ export function MediaCard({
           circle={circle}
           className="aspect-square w-full shadow-[0_6px_20px_rgba(0,0,0,0.18)] transition-transform duration-200 group-hover:scale-[1.015]"
         >
+          {onMoreClick && (
+            <span
+              role="button"
+              tabIndex={0}
+              aria-label={`Más opciones de ${title}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onMoreClick(e);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onMoreClick(e as unknown as React.MouseEvent);
+                }
+              }}
+              className="absolute bottom-2.5 right-2.5 flex h-8 w-8 items-center justify-center rounded-full bg-black/45 text-white opacity-0 backdrop-blur-md transition-[opacity,transform,background-color] duration-150 hover:scale-105 hover:bg-black/70 group-hover:opacity-100 max-md:opacity-100"
+            >
+              <MoreHorizontal className="h-4 w-4" strokeWidth={2.2} />
+            </span>
+          )}
+
           {onPlayClick && (
             <span
               role="button"
@@ -183,7 +211,9 @@ export function MediaCard({
                   onPlayClick(e as unknown as React.MouseEvent);
                 }
               }}
-              className="absolute bottom-2.5 right-2.5 flex h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white opacity-0 backdrop-blur-md transition-[opacity,transform,background-color] duration-150 hover:scale-105 hover:bg-[var(--am-accent)] group-hover:opacity-100"
+              className={`absolute bottom-2.5 flex h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white opacity-0 backdrop-blur-md transition-[opacity,transform,background-color] duration-150 hover:scale-105 hover:bg-[var(--am-accent)] group-hover:opacity-100 ${
+                onMoreClick ? 'right-12' : 'right-2.5'
+              }`}
             >
               <Play className="ml-0.5 h-4 w-4 fill-white" strokeWidth={1.8} />
             </span>

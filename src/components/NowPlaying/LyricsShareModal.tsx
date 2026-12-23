@@ -469,7 +469,7 @@ export function LyricsShareModal({
                   aria-pressed={format === 'story'}
                   className={`rounded-full px-3 py-1.5 text-[12.5px] font-semibold transition-colors ${
                     format === 'story'
-                      ? 'bg-[#fa243c] text-white shadow-sm'
+                      ? 'bg-[var(--am-accent)] text-white shadow-sm'
                       : 'text-[var(--am-text-secondary)] hover:text-[var(--am-text)]'
                   }`}
                 >
@@ -481,7 +481,7 @@ export function LyricsShareModal({
                   aria-pressed={format === 'square'}
                   className={`rounded-full px-3 py-1.5 text-[12.5px] font-semibold transition-colors ${
                     format === 'square'
-                      ? 'bg-[#fa243c] text-white shadow-sm'
+                      ? 'bg-[var(--am-accent)] text-white shadow-sm'
                       : 'text-[var(--am-text-secondary)] hover:text-[var(--am-text)]'
                   }`}
                 >
@@ -520,7 +520,7 @@ export function LyricsShareModal({
                   onChange={setShowCover}
                   label=""
                   size="sm"
-                  color="#fa243c"
+                  color="var(--am-accent)"
                 />
               </div>
               <div className="flex items-center justify-between gap-2">
@@ -530,7 +530,7 @@ export function LyricsShareModal({
                   onChange={setShowBrand}
                   label=""
                   size="sm"
-                  color="#fa243c"
+                  color="var(--am-accent)"
                 />
               </div>
               <div className="flex items-center justify-between gap-2">
@@ -540,7 +540,7 @@ export function LyricsShareModal({
                   onChange={setLargeText}
                   label=""
                   size="sm"
-                  color="#fa243c"
+                  color="var(--am-accent)"
                 />
               </div>
             </div>

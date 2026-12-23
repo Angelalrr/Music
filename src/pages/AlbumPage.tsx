@@ -1,14 +1,17 @@
 import { useEffect, useState } from 'react';
+import { motion } from 'framer-motion';
 import { Check, MoreHorizontal, Play, Plus, Shuffle } from 'lucide-react';
 import type { AlbumDetail } from '../types/music';
 import { api } from '../utils/api';
 import { extractDominantColor, shufflePreserveCurrent } from '../utils/musicHelpers';
 import { useMusicStore } from '../store/useMusicStore';
+import { ShuffleIcon } from '../components/ShuffleIcon';
 import { ExplicitBadge } from '../components/ExplicitBadge';
 import { EqualizerBars } from '../components/EqualizerBars';
 import { DetailSkeleton } from '../components/Skeletons';
 import { GlassButton } from '../components/liquid-glass';
 import { MotionArtwork } from '../components/MotionArtwork';
+import { useTileExpand } from '../utils/tileTransition';
 
 export function AlbumPage({
   albumId,
@@ -34,6 +37,7 @@ export function AlbumPage({
   const toggleLibraryAlbum = useMusicStore((s) => s.toggleLibraryAlbum);
   const libraryAlbums = useMusicStore((s) => s.libraryAlbums);
   const nowPlayingOpen = useMusicStore((s) => s.nowPlayingOpen);
+  const expand = useTileExpand();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -84,8 +88,22 @@ export function AlbumPage({
     playTrack(shuffled[0], shuffled, 'album');
   };
 
+  const handleSmartShuffle = () => {
+    if (album.tracks.length === 0) return;
+    playTrack(album.tracks[0], album.tracks, 'album');
+    setTimeout(() => {
+      void useMusicStore.getState().setShuffleMode('smart');
+    }, 0);
+  };
+
   return (
-    <div className="relative space-y-8 pb-36 pt-2">
+    <motion.div
+      ref={expand.ref}
+      initial={expand.initial}
+      animate={expand.animate}
+      transition={expand.transition}
+      className="relative space-y-8 pb-36 pt-2"
+    >
       {/* Subtle ambient cover halo */}
       <div
         aria-hidden="true"
@@ -172,7 +190,7 @@ export function AlbumPage({
               icon={<Play className="h-3.5 w-3.5 fill-white" strokeWidth={2} />}
               iconPosition="start"
               onClick={handlePlayAll}
-              className="h-9 rounded-full bg-[#fa243c] px-5 text-[13.5px] font-semibold text-white hover:bg-[#e11d34]"
+              className="h-9 rounded-full bg-[var(--am-accent)] px-5 text-[13.5px] font-semibold text-white hover:bg-[var(--am-accent-hover)]"
             >
               Reproducir
             </GlassButton>
@@ -186,6 +204,17 @@ export function AlbumPage({
               className="h-9 rounded-full px-5 text-[13.5px] font-semibold text-[var(--am-accent)]"
             >
               Aleatoria
+            </GlassButton>
+            <GlassButton
+              type="button"
+              material="clear"
+              size="sm"
+              icon={<ShuffleIcon mode="smart" className="h-3.5 w-3.5" />}
+              iconPosition="start"
+              onClick={handleSmartShuffle}
+              className="h-9 rounded-full px-5 text-[13.5px] font-semibold text-[var(--am-accent)]"
+            >
+              Smart Shuffle ✨
             </GlassButton>
             <button
               type="button"
@@ -271,6 +300,6 @@ export function AlbumPage({
           );
         })}
       </div>
-    </div>
+    </motion.div>
   );
 }

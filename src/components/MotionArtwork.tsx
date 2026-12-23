@@ -9,6 +9,16 @@ import {
   type MotionCandidate,
 } from '../utils/motionArtworkHelpers';
 
+type MotionArtworkApiResponse = import('../utils/motionArtworkHelpers').MotionArtworkApiResponse;
+const responseCache = new Map<string, MotionArtworkApiResponse>();
+const posterCache = new Map<string, string>();
+
+function remember<T>(cache: Map<string, T>, key: string, value: T) {
+  cache.delete(key);
+  cache.set(key, value);
+  if (cache.size > 16) cache.delete(cache.keys().next().value!);
+}
+
 type HlsInstanceLike = {
   loadSource: (url: string) => void;
   attachMedia: (media: HTMLMediaElement) => void;
@@ -92,7 +102,10 @@ export function MotionArtwork({
   const cacheVersion = useMotionArtworkStore((s) => s.cacheVersion);
   const setActiveVisualSlot = useMotionArtworkStore((s) => s.setActiveVisualSlot);
 
-  const [rawResponse, setRawResponse] = useState<import('../utils/motionArtworkHelpers').MotionArtworkApiResponse | null>(null);
+  const trackKey = [artist, title, albumId ?? album ?? '', duration ?? 0].join('|').toLowerCase();
+  const responseKey = `${trackKey}|${aspect}|${cacheVersion}`;
+
+  const [rawResponse, setRawResponse] = useState<MotionArtworkApiResponse | null>(() => responseCache.get(responseKey) ?? null);
   const [candidates, setCandidates] = useState<MotionCandidate[]>([]);
   const [candidateIdx, setCandidateIdx] = useState(0);
   const [videoReady, setVideoReady] = useState(false);
@@ -148,7 +161,8 @@ export function MotionArtwork({
   useEffect(() => {
     const reqId = reqIdRef.current + 1;
     reqIdRef.current = reqId;
-    setRawResponse(null);
+    const cached = responseCache.get(responseKey) ?? null;
+    setRawResponse(cached);
     setCandidates([]);
     setCandidateIdx(0);
     setVideoReady(false);
@@ -160,6 +174,8 @@ export function MotionArtwork({
       }
       return;
     }
+
+    if (cached) return;
 
     const controller = new AbortController();
     void api
@@ -178,6 +194,7 @@ export function MotionArtwork({
       )
       .then((res) => {
         if (controller.signal.aborted || reqIdRef.current !== reqId) return;
+        remember(responseCache, responseKey, res);
         setRawResponse(res);
       })
       .catch(() => {
@@ -201,6 +218,7 @@ export function MotionArtwork({
     orderKey,
     aspect,
     cacheVersion,
+    responseKey,
   ]);
 
   // Re-select candidates instantaneously from cached rawResponse when aspectMode/aspectOrder/quality changes
@@ -278,6 +296,18 @@ export function MotionArtwork({
           watchdogTimer = null;
         }
         setVideoReady(true);
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.min(480, video.videoWidth);
+          canvas.height = Math.max(1, Math.round(canvas.width * video.videoHeight / video.videoWidth));
+          const context = canvas.getContext('2d');
+          if (context) {
+            context.drawImage(video, 0, 0, canvas.width, canvas.height);
+            remember(posterCache, trackKey, canvas.toDataURL('image/jpeg', 0.78));
+          }
+        } catch {
+          // Some motion providers disallow canvas reads; keep the regular cover fallback.
+        }
       }
     };
 
@@ -312,6 +342,9 @@ export function MotionArtwork({
       if (!video.getAttribute('src') && !hlsRef.current) return;
       advanceToNext();
     };
+    const onStalled = () => {
+      if (video.readyState < 2 || video.videoWidth === 0) setVideoReady(false);
+    };
 
     // Reset previous stream BEFORE attaching listeners so removeAttribute('src') + load()
     // cannot trigger a false-positive MEDIA_ERR_SRC_NOT_SUPPORTED (err: 4) cascade.
@@ -323,6 +356,7 @@ export function MotionArtwork({
     video.addEventListener('playing', onPlaying);
     video.addEventListener('error', onError);
     video.addEventListener('abort', onAbort);
+    video.addEventListener('stalled', onStalled);
 
     // 4.5s hard watchdog: if no decoded frame arrives, fail over to next candidate or static img
     watchdogTimer = window.setTimeout(() => {
@@ -418,9 +452,10 @@ export function MotionArtwork({
       video.removeEventListener('playing', onPlaying);
       video.removeEventListener('error', onError);
       video.removeEventListener('abort', onAbort);
+      video.removeEventListener('stalled', onStalled);
       teardownVideoEl(video, hlsRef);
     };
-  }, [activeCandidate, shouldFetch, qualityMode]);
+  }, [activeCandidate, shouldFetch, qualityMode, trackKey]);
 
   // Pause/resume motion <video> immediately on playback pause or tab hide (never touches YT audio)
   useEffect(() => {
@@ -449,13 +484,13 @@ export function MotionArtwork({
     <div className={`relative overflow-hidden bg-[#1e1e22] ${roundedClass} ${className}`}>
       {!imgFailed && fallbackSrc ? (
         <img
-          src={fallbackSrc}
+          src={posterCache.get(trackKey) || fallbackSrc}
           alt={alt}
           draggable={false}
           loading="eager"
           decoding="async"
           onError={() => setImgFailed(true)}
-          className={`h-full w-full object-cover select-none ${imgClassName}`}
+          className={`h-full w-full object-cover opacity-100 select-none ${imgClassName}`}
         />
       ) : (
         <div
@@ -480,6 +515,7 @@ export function MotionArtwork({
           aria-hidden="true"
           data-testid={`motion-video-${slot}`}
           data-provider={activeCandidate.provider}
+          style={{ transform: 'translateZ(0)', backfaceVisibility: 'hidden' }}
           className={`motion-artwork-video absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-[550ms] ease-out ${
             videoReady ? 'opacity-100' : 'opacity-0'
           }`}

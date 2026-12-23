@@ -4,6 +4,7 @@ import type { CategoryTileItem, SearchData, SearchFilter } from '../types/music'
 import { api } from '../utils/api';
 import { resolveCollectionRoute } from '../utils/musicHelpers';
 import { useMusicStore } from '../store/useMusicStore';
+import { useSearchQuery } from '../store/useSearchQuery';
 import { Artwork } from '../components/Artwork';
 import { CategoryTile } from '../components/CategoryTile';
 import { ExplicitBadge } from '../components/ExplicitBadge';
@@ -31,7 +32,8 @@ export function SearchPage({
   initialQuery?: string;
   initialFilter?: SearchFilter;
 }) {
-  const [queryInput, setQueryInput] = useState(initialQuery);
+  const queryInput = useSearchQuery((s) => s.query);
+  const setQueryInput = useSearchQuery((s) => s.setQuery);
   const [filter, setFilter] = useState<SearchFilter>(initialFilter);
   const [data, setData] = useState<SearchData | null>(null);
   const [loading, setLoading] = useState(false);
@@ -47,7 +49,7 @@ export function SearchPage({
 
   useEffect(() => {
     setQueryInput(initialQuery);
-  }, [initialQuery]);
+  }, [initialQuery, setQueryInput]);
 
   useEffect(() => {
     setFilter(initialFilter);
@@ -141,6 +143,21 @@ export function SearchPage({
       {/* Empty explore state */}
       {!initialQuery.trim() && (
         <div className="space-y-8">
+          {/* Desktop centered search bar above Browse Categories (synced live with sidebar) */}
+          <div className="mx-auto hidden w-full max-w-[620px] md:block">
+            <RichSearchAutocomplete
+              variant="hero"
+              query={queryInput}
+              onQueryChange={setQueryInput}
+              onSubmitSearch={(val) => runSearch(val, filter)}
+              onClear={() => {
+                setQueryInput('');
+                navigate({ name: 'explore', query: '', filter: 'all' });
+              }}
+              placeholder="Buscar"
+            />
+          </div>
+
           {recentSearches.length > 0 && (
             <section className="space-y-2.5">
               <div className="flex items-center justify-between">
@@ -176,7 +193,7 @@ export function SearchPage({
               Explorar categorías
             </h2>
             {categoriesLoading && categories.length === 0 ? (
-              <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-4">
+              <div className="am-category-grid">
                 {Array.from({ length: 12 }).map((_, idx) => (
                   <div
                     key={`cat-skel-${idx}`}
@@ -185,7 +202,7 @@ export function SearchPage({
                 ))}
               </div>
             ) : (
-              <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-4">
+              <div className="am-category-grid">
                 {categories.map((cat) => (
                   <CategoryTile
                     key={cat.id}
@@ -214,7 +231,7 @@ export function SearchPage({
                     onClick={() => setFilter(f.id)}
                     className={`whitespace-nowrap px-3.5 text-[12.5px] font-semibold transition-colors ${
                       active
-                        ? 'bg-[#fa243c] text-white'
+                        ? 'bg-[var(--am-accent)] text-white'
                         : 'text-[var(--am-text-secondary)] hover:text-[var(--am-text)]'
                     }`}
                   >

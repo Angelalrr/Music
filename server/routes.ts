@@ -59,6 +59,10 @@ import {
   type SupportedCountry,
 } from './personalizedHome.ts';
 import { enrichTracksToStudioSongs, normalizeMatchKey } from './trackNormalizer.ts';
+import { importSpotifyPlaylist } from './spotifyImport.ts';
+import { buildSmartRecommendations } from './smartRecommendations.ts';
+import { Readable } from 'node:stream';
+import { openStream, resolve as resolveDirectStream } from './streaming.ts';
 import {
   fetchDeezerChartArtists,
   fetchDeezerRelatedArtists,
@@ -1836,6 +1840,81 @@ export function createApiRouter(): express.Router {
     res.json({ ok: true, tracks });
   });
 
+  // Import full YouTube / YouTube Music playlist (follows continuations)
+  router.post('/import/youtube-playlist', async (req: Request, res: Response) => {
+    const body = asObj(req.body);
+    const rawUrl = String(body.url ?? '').trim();
+    let playlistId = '';
+    try {
+      const u = new URL(rawUrl);
+      playlistId = u.searchParams.get('list') || '';
+    } catch {
+      const m = rawUrl.match(/[?&]list=([^&]+)/);
+      playlistId = m ? m[1] : rawUrl;
+    }
+    if (!playlistId) {
+      sendError(res, 400, 'URL de playlist inválida.');
+      return;
+    }
+    try {
+      const yt = await getInnertube();
+      // youtubei.js getPlaylist with continuation following
+      let pl: any = await yt.music.getPlaylist(playlistId);
+      const title =
+        pl?.title?.text ?? pl?.title ?? pl?.header?.title?.text ?? 'Playlist importada';
+      const tracks: NormalizedTrack[] = [];
+      const collect = (items: any[]) => {
+        for (const it of items ?? []) {
+          const t = normalizeTrack(it);
+          if (t && isValidVideoId(t.videoId)) tracks.push(t);
+        }
+      };
+      const firstItems = pl?.items ?? pl?.contents ?? pl?.tracks ?? [];
+      collect(Array.isArray(firstItems) ? firstItems : []);
+      // follow continuations
+      try {
+        while (pl?.has_continuation) {
+          pl = await pl.getContinuation();
+          const more = pl?.items ?? pl?.contents ?? pl?.tracks ?? [];
+          collect(Array.isArray(more) ? more : []);
+          if (tracks.length > 5000) break;
+        }
+      } catch {
+        // stop following
+      }
+      const deduped = dedupeTracks(tracks);
+      const enriched = await enrichTracksToStudioSongs(deduped, { maxItems: deduped.length, concurrency: 6 });
+      res.json({ ok: true, name: title, tracks: enriched.length > 0 ? enriched : deduped });
+    } catch (err: unknown) {
+      sendError(res, 502, err instanceof Error ? err.message : 'Error importando playlist de YouTube.');
+    }
+  });
+
+  // Import Spotify playlist (cascada 3 capas)
+  router.post('/import/spotify-playlist', async (req: Request, res: Response) => {
+    const body = asObj(req.body);
+    const url = String(body.url ?? '').trim();
+    if (!url) {
+      sendError(res, 400, 'URL requerida.');
+      return;
+    }
+    try {
+      const result = await importSpotifyPlaylist(url);
+      // Convert to NormalizedTrack-ish via search? Return raw tracks + meta; frontend resolves.
+      res.json({
+        ok: true,
+        name: result.name,
+        cover: result.cover,
+        totalCount: result.totalCount,
+        partial: result.partial,
+        source: result.source,
+        tracks: result.tracks,
+      });
+    } catch (err: unknown) {
+      sendError(res, 502, err instanceof Error ? err.message : 'Error importando playlist de Spotify.');
+    }
+  });
+
   // Lyrics multi-provider aggregator (2-stage sweep + instant source switch)
   router.get('/lyrics', async (req: Request, res: Response) => {
     const artist = String(req.query.artist ?? '').trim().slice(0, 140);
@@ -1935,6 +2014,73 @@ export function createApiRouter(): express.Router {
     }
     const report = await testProviderConnectivity(id);
     res.json({ ok: true, result: report });
+  });
+
+  // Direct audio engine: resolve the playback mode for a videoId (direct stream)
+  router.get('/resolve/:videoId', async (req: Request, res: Response) => {
+    const rawId = Array.isArray(req.params.videoId) ? req.params.videoId[0] : req.params.videoId;
+    const videoId = String(rawId ?? '').trim();
+    if (!isValidVideoId(videoId)) {
+      sendError(res, 400, 'videoId inválido.');
+      return;
+    }
+    try {
+      const result = await resolveDirectStream(videoId);
+      res.json({ ok: true, ...result });
+    } catch {
+      res.json({
+        ok: true,
+        mode: 'unavailable',
+        videoId,
+        reason: 'Falló la resolución del audio directo para esta pista.',
+      });
+    }
+  });
+
+  // Direct audio engine: Range proxy to the resolved googlevideo audio stream
+  router.get('/stream/:videoId', async (req: Request, res: Response) => {
+    const rawId = Array.isArray(req.params.videoId) ? req.params.videoId[0] : req.params.videoId;
+    const videoId = String(rawId ?? '').trim();
+    if (!isValidVideoId(videoId)) {
+      res.status(400).json({ ok: false, error: 'videoId inválido.' });
+      return;
+    }
+    try {
+      const opened = await openStream(videoId, req.headers.range);
+      if ('error' in opened) {
+        res.status(opened.error === 'direct_unavailable' ? 409 : 502).json({
+          ok: false,
+          error: opened.error,
+          reason: opened.reason,
+        });
+        return;
+      }
+      const { upstream } = opened;
+      res.status(upstream.status);
+      res.setHeader('Accept-Ranges', 'bytes');
+      res.setHeader('Cache-Control', 'no-store');
+      const contentType = upstream.headers.get('content-type');
+      if (contentType) res.setHeader('Content-Type', contentType);
+      for (const name of ['content-length', 'content-range'] as const) {
+        const val = upstream.headers.get(name);
+        if (val) res.setHeader(name === 'content-length' ? 'Content-Length' : 'Content-Range', val);
+      }
+      if (req.method === 'HEAD' || !upstream.body) {
+        await upstream.body?.cancel().catch(() => {});
+        res.end();
+        return;
+      }
+      const nodeStream = Readable.fromWeb(upstream.body as Parameters<typeof Readable.fromWeb>[0]);
+      nodeStream.on('error', () => res.destroy());
+      res.on('close', () => nodeStream.destroy());
+      nodeStream.pipe(res);
+    } catch {
+      if (!res.headersSent) {
+        res.status(502).json({ ok: false, error: 'upstream_failed', reason: 'No se pudo abrir el audio directo.' });
+      } else {
+        res.destroy();
+      }
+    }
   });
 
   // Resolve playable 11-char YouTube videoId for tracks missing one (e.g. iTunes fallback)
@@ -2180,6 +2326,138 @@ export function createApiRouter(): express.Router {
   router.post('/artwork/clear-cache', (_req: Request, res: Response) => {
     clearMotionArtworkCache();
     res.json({ ok: true });
+  });
+
+  // Unified import entry point (dispatches by URL type)
+  router.post('/import/playlist', async (req: Request, res: Response) => {
+    const body = asObj(req.body);
+    const url = String(body.url ?? '').trim();
+    if (!url) {
+      sendError(res, 400, 'URL requerida.');
+      return;
+    }
+    const isSpotify = url.includes('spotify.com') || url.includes('spotify.link');
+    const isYouTube = url.includes('youtube.com') || url.includes('music.youtube.com') || url.includes('youtu.be');
+    try {
+      if (isSpotify) {
+        // reuse spotify handler logic by delegating
+        const result = await importSpotifyPlaylist(url);
+        res.json({
+          ok: true,
+          platform: 'spotify',
+          name: result.name,
+          cover: result.cover,
+          totalCount: result.totalCount,
+          truncated: result.partial,
+          partial: result.partial,
+          tracks: result.tracks,
+        });
+        return;
+      }
+      if (isYouTube) {
+        // extract list id
+        let playlistId = '';
+        try {
+          const u = new URL(url);
+          playlistId = u.searchParams.get('list') || '';
+        } catch {
+          const m = url.match(/[?&]list=([^&]+)/);
+          playlistId = m ? m[1] : '';
+        }
+        if (!playlistId) {
+          sendError(res, 400, 'URL de playlist de YouTube inválida.');
+          return;
+        }
+        const yt = await getInnertube();
+        let pl: any = await yt.music.getPlaylist(playlistId);
+        const title = pl?.title?.text ?? pl?.title ?? pl?.header?.title?.text ?? 'Playlist importada';
+        const tracks: NormalizedTrack[] = [];
+        const collect = (items: any[]) => {
+          for (const it of items ?? []) {
+            const t = normalizeTrack(it);
+            if (t && isValidVideoId(t.videoId)) tracks.push(t);
+          }
+        };
+        collect(Array.isArray(pl?.items ?? pl?.contents ?? pl?.tracks) ? (pl.items ?? pl.contents ?? pl.tracks) : []);
+        try {
+          while (pl?.has_continuation) {
+            pl = await pl.getContinuation();
+            const more = pl?.items ?? pl?.contents ?? pl?.tracks ?? [];
+            collect(Array.isArray(more) ? more : []);
+            if (tracks.length > 5000) break;
+          }
+        } catch {
+          // stop
+        }
+        const deduped = dedupeTracks(tracks);
+        const enriched = await enrichTracksToStudioSongs(deduped, { maxItems: deduped.length, concurrency: 6 });
+        res.json({ ok: true, platform: 'youtube', name: title, totalCount: enriched.length, truncated: false, tracks: enriched.length > 0 ? enriched : deduped });
+        return;
+      }
+      sendError(res, 400, 'URL no soportada. Usa enlaces de Spotify o YouTube/YouTube Music.');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Error importando playlist.';
+      if (msg.toLowerCase().includes('private') || msg.toLowerCase().includes('privada')) {
+        sendError(res, 404, 'Playlist privada o no accesible.');
+      } else {
+        sendError(res, 502, msg);
+      }
+    }
+  });
+
+  // Resolve imported tracks (Spotify / CSV) to studio songs via youtubei.js
+  router.post('/import/resolve-tracks', async (req: Request, res: Response) => {
+    const body = asObj(req.body);
+    const raw = Array.isArray(body.tracks) ? body.tracks : [];
+    const out: NormalizedTrack[] = [];
+    const conc = 5;
+    for (let i = 0; i < raw.length; i += conc) {
+      const chunk = raw.slice(i, i + conc);
+      const settled = await Promise.allSettled(
+        chunk.map(async (t: any) => {
+          const title = String(t?.title ?? '').trim();
+          const artist = String(t?.artist ?? '').trim();
+          if (!title) return null;
+          const yt = await getInnertube();
+          const res = await yt.music.search(`${artist} ${title}`, { type: 'song' });
+          const items = extractShelfContents(res);
+          const cands = items.map((it) => normalizeTrack(it)).filter((x): x is NormalizedTrack => !!x && isValidVideoId(x.videoId));
+          const best = cands.find((c) => c.isAtv === true) ?? cands[0];
+          if (!best) return null;
+          const enriched = await enrichTracksToStudioSongs([best], { maxItems: 1, concurrency: 1 });
+          return (enriched[0] ?? best) as NormalizedTrack;
+        })
+      );
+      for (const s of settled) {
+        if (s.status === 'fulfilled' && s.value) out.push(s.value as NormalizedTrack);
+      }
+    }
+    res.json({ ok: true, tracks: out });
+  });
+
+  // Smart recommendations engine (Smart Shuffle, end-of-list, recommended section)
+  router.post('/recommendations/smart', async (req: Request, res: Response) => {
+    const body = asObj(req.body);
+    const input = {
+      contextType: String(body.contextType ?? 'playlist') as 'playlist' | 'album',
+      contextTitle: String(body.contextTitle ?? ''),
+      contextArtists: Array.isArray(body.contextArtists) ? body.contextArtists : [],
+      contextTrackIds: Array.isArray(body.contextTrackIds) ? body.contextTrackIds : [],
+      userTopArtists: Array.isArray(body.userTopArtists) ? body.userTopArtists : [],
+      userTopTrackIds: Array.isArray(body.userTopTrackIds) ? body.userTopTrackIds : [],
+      favoriteIds: Array.isArray(body.favoriteIds) ? body.favoriteIds : [],
+      preferredGenres: Array.isArray(body.preferredGenres) ? body.preferredGenres : [],
+      country: String(body.country ?? 'US'),
+      excludeIds: Array.isArray(body.excludeIds) ? body.excludeIds : [],
+      limit: Number(body.limit ?? 12),
+    };
+    try {
+      const result = await buildSmartRecommendations(input as any);
+      res.json({ ok: true, tracks: result.tracks, stats: result.stats });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Error en recomendaciones.';
+      sendError(res, 502, msg);
+    }
   });
 
   // Catch-all for unknown API routes

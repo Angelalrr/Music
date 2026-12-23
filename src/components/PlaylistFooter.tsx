@@ -296,7 +296,7 @@ export function PlaylistFooter({ tracks, mode, playlistId }: PlaylistFooterProps
                   type="button"
                   aria-label={`Agregar ${track.title}`}
                   onClick={() => handleAddTrack(track)}
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-black/10 bg-white/80 text-[var(--am-accent)] shadow-[0_2px_8px_rgba(0,0,0,0.08)] backdrop-blur-md transition-colors duration-150 hover:border-transparent hover:bg-[var(--am-accent)] hover:text-white active:scale-95 dark:border-white/15 dark:bg-white/10 dark:text-[#ff455b] dark:hover:bg-[#ff455b] dark:hover:text-white"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-black/10 bg-white/80 text-[var(--am-accent)] shadow-[0_2px_8px_rgba(0,0,0,0.08)] backdrop-blur-md transition-colors duration-150 hover:border-transparent hover:bg-[var(--am-accent)] hover:text-white active:scale-95 dark:border-white/15 dark:bg-white/10 dark:text-[var(--am-accent)] dark:hover:bg-[var(--am-accent)] dark:hover:text-white"
                 >
                   <Plus className="h-4 w-4" strokeWidth={2.4} />
                 </button>

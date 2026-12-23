@@ -32,7 +32,7 @@ export function PlaylistCover({
     return (
       <div
         aria-label={title}
-        className={`relative flex aspect-square items-center justify-center overflow-hidden bg-gradient-to-br from-[#ff5a73] via-[#fa243c] to-[#be123c] text-white shadow-[0_14px_34px_rgba(250,36,60,0.28)] ${radiusClass} ${className}`}
+        className={`relative flex aspect-square items-center justify-center overflow-hidden bg-gradient-to-br from-[#ff5a73] via-[var(--am-accent)] to-[#be123c] text-white shadow-[0_14px_34px_rgba(48,168,132,0.28)] ${radiusClass} ${className}`}
       >
         <div
           aria-hidden="true"

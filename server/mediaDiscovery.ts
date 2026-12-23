@@ -19,6 +19,8 @@ export interface CategoryTileData {
   name: string;
   query: string;
   color: string;
+  colorEnd?: string;
+  duotone?: boolean;
   imageUrl: string;
   fallbackImageUrl: string;
 }
@@ -28,25 +30,31 @@ interface CategorySeed {
   name: string;
   query: string;
   color: string;
+  colorEnd?: string;
+  duotone?: boolean;
   artists: string[];
   albumFallback: string;
 }
 
+// Apple Music-style duotone palettes (first color is the primary tile tone)
 export const CATEGORY_SEEDS: CategorySeed[] = [
-  { id: 'hits', name: 'Éxitos', query: 'exitos actuales top hits', color: '#fa243c', artists: ['Sabrina Carpenter', 'Bruno Mars', 'Dua Lipa'], albumFallback: 'Short n Sweet' },
-  { id: 'urbano', name: 'Urbano & Reggaetón', query: 'reggaeton urbano latino hits', color: '#f97316', artists: ['Bad Bunny', 'Feid', 'Karol G'], albumFallback: 'Un Verano Sin Ti' },
-  { id: 'pop', name: 'Pop', query: 'pop hits international latino', color: '#ec4899', artists: ['Taylor Swift', 'Ariana Grande', 'Olivia Rodrigo'], albumFallback: 'Midnights' },
-  { id: 'electronica', name: 'Electrónica', query: 'electronic dance house hits', color: '#06b6d4', artists: ['Fred again..', 'Calvin Harris', 'Daft Punk'], albumFallback: 'Random Access Memories' },
-  { id: 'hiphop', name: 'Hip-Hop', query: 'hip hop rap top hits', color: '#d97706', artists: ['Kendrick Lamar', 'Travis Scott', 'Drake'], albumFallback: 'GNX' },
-  { id: 'rock', name: 'Rock', query: 'rock classics and alternative hits', color: '#dc2626', artists: ['Arctic Monkeys', 'Linkin Park', 'Coldplay'], albumFallback: 'AM' },
-  { id: 'indie', name: 'Indie', query: 'indie rock pop espanol', color: '#10b981', artists: ['Tame Impala', 'Clairo', 'Men I Trust'], albumFallback: 'Currents' },
-  { id: 'salsa-cumbia', name: 'Salsa & Cumbia', query: 'salsa y cumbia peru exitos', color: '#eab308', artists: ['Marc Anthony', 'Grupo 5', 'Rubén Blades'], albumFallback: 'Valió la Pena' },
-  { id: 'baladas', name: 'Baladas', query: 'baladas romanticas en espanol', color: '#f43f5e', artists: ['Luis Miguel', 'Adele', 'Jesse & Joy'], albumFallback: 'Romance' },
-  { id: 'kpop', name: 'K-Pop', query: 'k-pop top hits', color: '#a855f7', artists: ['NewJeans', 'BLACKPINK', 'BTS'], albumFallback: 'Get Up' },
-  { id: 'chill', name: 'Chill', query: 'chill acoustic relaxing songs', color: '#3b82f6', artists: ['Frank Ocean', 'Cigarettes After Sex', 'Daniel Caesar'], albumFallback: 'Blonde' },
-  { id: 'workout', name: 'Entrenamiento', query: 'workout gym motivation music', color: '#ef4444', artists: ['The Weeknd', 'Eminem', 'Rihanna'], albumFallback: 'After Hours' },
-  { id: 'rnb', name: 'R&B', query: 'r&b soul contemporary hits', color: '#8b5cf6', artists: ['SZA', 'Kali Uchis', 'Brent Faiyaz'], albumFallback: 'SOS' },
-  { id: 'focus', name: 'Enfoque', query: 'instrumental piano focus study music', color: '#14b8a6', artists: ['Ludovico Einaudi', 'Max Richter', 'Ólafur Arnalds'], albumFallback: 'In a Time Lapse' },
+  { id: 'hits', name: 'Éxitos', query: 'exitos actuales top hits', color: '#e61938', colorEnd: '#d4ad00', artists: ['Sabrina Carpenter', 'Bruno Mars', 'Dua Lipa'], albumFallback: 'Short n Sweet' },
+  { id: 'urbano', name: 'Urbano & Reggaetón', query: 'reggaeton urbano latino hits', color: '#d9381e', colorEnd: '#ff5500', artists: ['Bad Bunny', 'Feid', 'Karol G'], albumFallback: 'Un Verano Sin Ti' },
+  { id: 'pop', name: 'Pop', query: 'pop hits international latino', color: '#ef4789', artists: ['Taylor Swift', 'Ariana Grande', 'Olivia Rodrigo'], albumFallback: 'Midnights' },
+  { id: 'electronica', name: 'Electrónica', query: 'electronic dance house hits', color: '#0097b2', artists: ['Fred again..', 'Calvin Harris', 'Daft Punk'], albumFallback: 'Random Access Memories' },
+  { id: 'hiphop', name: 'Hip-Hop', query: 'hip hop rap top hits', color: '#3465f2', artists: ['Kendrick Lamar', 'Travis Scott', 'Drake'], albumFallback: 'GNX' },
+  { id: 'rock', name: 'Rock', query: 'rock classics and alternative hits', color: '#b91c1c', artists: ['Arctic Monkeys', 'Linkin Park', 'Coldplay'], albumFallback: 'AM' },
+  { id: 'indie', name: 'Indie', query: 'indie rock pop espanol', color: '#0d9488', artists: ['Tame Impala', 'Clairo', 'Men I Trust'], albumFallback: 'Currents' },
+  { id: 'salsa-cumbia', name: 'Salsa & Cumbia', query: 'salsa y cumbia peru exitos', color: '#d97706', artists: ['Marc Anthony', 'Grupo 5', 'Rubén Blades'], albumFallback: 'Valió la Pena' },
+  { id: 'baladas', name: 'Baladas', query: 'baladas romanticas en espanol', color: '#be185d', artists: ['Luis Miguel', 'Adele', 'Jesse & Joy'], albumFallback: 'Romance' },
+  { id: 'kpop', name: 'K-Pop', query: 'k-pop top hits', color: '#7c3aed', artists: ['NewJeans', 'BLACKPINK', 'BTS'], albumFallback: 'Get Up' },
+  { id: 'chill', name: 'Chill', query: 'chill acoustic relaxing songs', color: '#2563eb', artists: ['Frank Ocean', 'Cigarettes After Sex', 'Daniel Caesar'], albumFallback: 'Blonde' },
+  { id: 'workout', name: 'Entrenamiento', query: 'workout gym motivation music', color: '#dc2626', artists: ['The Weeknd', 'Eminem', 'Rihanna'], albumFallback: 'After Hours' },
+  { id: 'rnb', name: 'R&B', query: 'r&b soul contemporary hits', color: '#5b21b6', artists: ['SZA', 'Kali Uchis', 'Brent Faiyaz'], albumFallback: 'SOS' },
+  { id: 'focus', name: 'Enfoque', query: 'instrumental piano focus study music', color: '#0e7490', artists: ['Ludovico Einaudi', 'Max Richter', 'Ólafur Arnalds'], albumFallback: 'In a Time Lapse' },
+  // Editorial full-color photo tiles (no duotone), for visual variety
+  { id: 'conciertos', name: 'Conciertos', query: 'conciertos en vivo', color: '#1f1f1f', duotone: false, artists: ['Coldplay', 'Taylor Swift', 'Bad Bunny'], albumFallback: 'Live' },
+  { id: 'best-of-2026', name: 'Lo mejor de 2026', query: 'lo mejor de 2026', color: '#1f1f1f', duotone: false, artists: ['The Weeknd', 'Billie Eilish', 'Sabrina Carpenter'], albumFallback: 'Hurry Up Tomorrow' },
 ];
 
 export function isValidDeezerPicture(url: string | undefined): url is string {
@@ -404,6 +412,8 @@ async function resolveCategoryTileImages(
     name: seed.name,
     query: seed.query,
     color: seed.color,
+    ...(seed.colorEnd ? { colorEnd: seed.colorEnd } : {}),
+    ...(seed.duotone === false ? { duotone: false } : {}),
     imageUrl,
     fallbackImageUrl,
   };
@@ -412,7 +422,7 @@ async function resolveCategoryTileImages(
 let categoriesPromise: Promise<CategoryTileData[]> | null = null;
 
 export async function getCategoriesCatalog(forceRefresh = false): Promise<CategoryTileData[]> {
-  const cacheKey = 'categories:catalog:v1';
+  const cacheKey = 'categories:catalog:v2';
   if (!forceRefresh) {
     const cached = mediaCache.get<CategoryTileData[]>(cacheKey);
     if (cached && cached.length > 0) return cached;
@@ -447,6 +457,8 @@ export async function getCategoriesCatalog(forceRefresh = false): Promise<Catego
             name: seed.name,
             query: seed.query,
             color: seed.color,
+            ...(seed.colorEnd ? { colorEnd: seed.colorEnd } : {}),
+            ...(seed.duotone === false ? { duotone: false } : {}),
             imageUrl: '',
             fallbackImageUrl: '',
           });

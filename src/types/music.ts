@@ -27,6 +27,11 @@ export interface Track {
   cover: string;
   coverHD: string;
   isExplicit: boolean;
+  isSmartRec?: boolean;
+  queueSource?: 'library' | 'smart_shuffle' | 'auto_continue';
+  bpm?: number;
+  rank?: number;
+  reason?: string;
 }
 
 export interface Album {
@@ -153,6 +158,8 @@ export interface CategoryTileItem {
   name: string;
   query: string;
   color: string;
+  colorEnd?: string;
+  duotone?: boolean;
   imageUrl: string;
   fallbackImageUrl: string;
 }

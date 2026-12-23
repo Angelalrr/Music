@@ -1,22 +1,24 @@
 import { isValidYoutubeVideoId } from './musicHelpers';
 
-export interface YTPlayerInstance {
-  loadVideoById: (id: string, startSeconds?: number) => void;
-  cueVideoById: (id: string, startSeconds?: number) => void;
-  playVideo: () => void;
-  pauseVideo: () => void;
-  seekTo: (seconds: number, allowSeekAhead?: boolean) => void;
-  setVolume: (vol: number) => void;
-  mute: () => void;
-  unMute: () => void;
-  getCurrentTime: () => number;
-  getDuration: () => number;
-  getPlayerState: () => number;
-  getIframe: () => HTMLIFrameElement;
+// Direct-audio playback engine: drives a single hidden <audio> element that
+// streams from /api/stream/:videoId (same-origin Range proxy). No YouTube
+// iframe or external player API is used.
+export interface DirectAudioInstance {
+  src: string;
+  currentTime: number;
+  duration: number;
+  readyState: number;
+  volume: number;
+  muted: boolean;
+  paused: boolean;
+  preload: string;
+  play: () => Promise<void>;
+  pause: () => void;
+  load: () => void;
 }
 
 const winnerCache = new Map<string, string>();
-let playerInstance: YTPlayerInstance | null = null;
+let audioEl: DirectAudioInstance | null = null;
 let ready = false;
 let initialized = false;
 let userPaused = false;
@@ -24,6 +26,9 @@ let loadingLockUntil = 0;
 let pendingVideoId: string | null = null;
 let pendingStartSec = 0;
 let pendingAutoPlay = false;
+let queuedStartSec: number | null = null;
+let queuedAutoPlay = false;
+let currentVideoId = '';
 let volumeRafId: number | null = null;
 let volumeAnimating = false;
 
@@ -49,17 +54,20 @@ export const playerController = {
     initialized = true;
   },
   isReady(): boolean {
-    return ready && playerInstance !== null;
+    return ready && audioEl !== null;
   },
-  attach(instance: YTPlayerInstance): void {
-    playerInstance = instance;
+  attach(instance: DirectAudioInstance): void {
+    audioEl = instance;
     ready = true;
   },
   detachForUnready(): void {
     ready = false;
   },
-  getInstance(): YTPlayerInstance | null {
-    return playerInstance;
+  getInstance(): DirectAudioInstance | null {
+    return audioEl;
+  },
+  getCurrentVideoId(): string {
+    return currentVideoId;
   },
   setUserPaused(val: boolean): void {
     userPaused = val;
@@ -81,23 +89,36 @@ export const playerController = {
     pendingAutoPlay = false;
     return out;
   },
+  // Seek/autoplay requested before metadata arrives is applied on loadedmetadata.
+  consumeQueuedStart(): { startSeconds: number; autoPlay: boolean } {
+    if (queuedStartSec === null) return { startSeconds: 0, autoPlay: queuedAutoPlay };
+    const out = { startSeconds: queuedStartSec, autoPlay: queuedAutoPlay };
+    queuedStartSec = null;
+    return out;
+  },
   load(videoId: string, startSeconds = 0, autoPlay = true): boolean {
     if (!isValidYoutubeVideoId(videoId)) return false;
     this.cancelVolumeAnimation();
     userPaused = !autoPlay;
     loadingLockUntil = Date.now() + 2500;
-    if (!ready || !playerInstance) {
+    if (!ready || !audioEl) {
       pendingVideoId = videoId;
       pendingStartSec = startSeconds;
       pendingAutoPlay = autoPlay;
       return true;
     }
     try {
-      if (autoPlay) {
-        playerInstance.loadVideoById(videoId, startSeconds);
-      } else {
-        playerInstance.cueVideoById(videoId, startSeconds);
+      if (currentVideoId === videoId && !audioEl.paused && Math.abs((audioEl.currentTime || 0) - startSeconds) < 0.5) {
+        // Same track already streaming at this spot: do not restart it.
+        if (autoPlay) void audioEl.play().catch(() => {});
+        return true;
       }
+      currentVideoId = videoId;
+      queuedStartSec = Math.max(0, Number.isFinite(startSeconds) ? startSeconds : 0);
+      queuedAutoPlay = autoPlay;
+      audioEl.pause();
+      audioEl.src = `/api/stream/${encodeURIComponent(videoId)}`;
+      audioEl.load();
       return true;
     } catch {
       return false;
@@ -105,30 +126,42 @@ export const playerController = {
   },
   play(): void {
     userPaused = false;
-    if (!ready || !playerInstance) return;
+    if (!ready || !audioEl) return;
     try {
-      playerInstance.playVideo();
+      if (!audioEl.src && currentVideoId) {
+        queuedAutoPlay = true;
+        audioEl.src = `/api/stream/${encodeURIComponent(currentVideoId)}`;
+        audioEl.load();
+        return;
+      }
+      const p = audioEl.play();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
     } catch {
-      // Ignore transient API error
+      // Ignore transient media error
     }
   },
   pause(): void {
     this.cancelVolumeAnimation();
     userPaused = true;
-    if (!ready || !playerInstance) return;
+    queuedAutoPlay = false;
+    if (!ready || !audioEl) return;
     try {
-      playerInstance.pauseVideo();
+      audioEl.pause();
     } catch {
-      // Ignore transient API error
+      // Ignore transient media error
     }
   },
   seek(seconds: number): void {
-    if (!ready || !playerInstance) return;
+    if (!ready || !audioEl) return;
     const safe = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
     try {
-      playerInstance.seekTo(safe, true);
+      if (audioEl.readyState < 1) {
+        queuedStartSec = safe;
+        return;
+      }
+      audioEl.currentTime = safe;
     } catch {
-      // Ignore transient API error
+      // Ignore transient media error
     }
   },
   cancelVolumeAnimation(): void {
@@ -151,7 +184,7 @@ export const playerController = {
     onDone?: () => void
   ): void {
     this.cancelVolumeAnimation();
-    if (isMuted || !ready || !playerInstance || durationMs <= 0) {
+    if (isMuted || !ready || !audioEl || durationMs <= 0) {
       this.setVolume(toVol, isMuted);
       onDone?.();
       return;
@@ -162,14 +195,13 @@ export const playerController = {
     volumeAnimating = true;
 
     const applyRaw = (vol: number) => {
-      if (!ready || !playerInstance) return;
+      if (!ready || !audioEl) return;
       const clamped = Math.max(0, Math.min(100, Math.round(vol)));
       try {
-        playerInstance.setVolume(clamped);
-        if (clamped === 0) playerInstance.mute();
-        else playerInstance.unMute();
+        audioEl.volume = clamped / 100;
+        audioEl.muted = clamped === 0;
       } catch {
-        // Ignore transient YT API error
+        // Ignore transient media error
       }
     };
 
@@ -193,29 +225,28 @@ export const playerController = {
     volumeRafId = requestAnimationFrame(step);
   },
   setVolume(vol: number, isMuted: boolean): void {
-    if (!ready || !playerInstance) return;
+    if (!ready || !audioEl) return;
     const clamped = Math.max(0, Math.min(100, Math.round(vol)));
     try {
-      playerInstance.setVolume(clamped);
-      if (isMuted || clamped === 0) playerInstance.mute();
-      else playerInstance.unMute();
+      audioEl.volume = clamped / 100;
+      audioEl.muted = Boolean(isMuted) || clamped === 0;
     } catch {
       // Ignore
     }
   },
   getCurrentTime(): number {
-    if (!ready || !playerInstance) return 0;
+    if (!ready || !audioEl) return 0;
     try {
-      const t = playerInstance.getCurrentTime();
+      const t = audioEl.currentTime;
       return Number.isFinite(t) && t >= 0 ? t : 0;
     } catch {
       return 0;
     }
   },
   getDuration(): number {
-    if (!ready || !playerInstance) return 0;
+    if (!ready || !audioEl) return 0;
     try {
-      const d = playerInstance.getDuration();
+      const d = audioEl.duration;
       return Number.isFinite(d) && d > 0 ? d : 0;
     } catch {
       return 0;
