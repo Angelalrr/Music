@@ -13,6 +13,11 @@ start_warp() {
     return 0
   fi
 
+  if [ "${DISABLE_WARP:-0}" = "1" ]; then
+    echo "[warp] DISABLE_WARP=1; using host connection directly"
+    return 0
+  fi
+
   mkdir -p "$WARP_DIR"
 
   if [ ! -f "$WARP_DIR/wireproxy.conf" ]; then
