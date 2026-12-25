@@ -46,6 +46,16 @@ const directCache = new Map<string, DirectEntry>();
 const failCache = new Map<string, { reason: string; expires: number }>();
 let visitor: { value: string | null; expires: number } = { value: null, expires: 0 };
 
+// Optional outbound HTTP proxy for YouTube/googlevideo (needed on datacenter IPs
+// that YouTube challenges with "Sign in to confirm you're not a bot").
+const PROXY_URL = (process.env.PROXY_URL || process.env.YTDLP_PROXY || '').trim();
+
+type ProxyInit = RequestInit & { proxy?: string };
+
+function withProxy(init: ProxyInit): ProxyInit {
+  return PROXY_URL ? { ...init, proxy: PROXY_URL } : init;
+}
+
 function timeoutSignal(ms: number): { signal: AbortSignal; clear: () => void } {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), ms);
@@ -63,10 +73,10 @@ async function getVisitor(force = false): Promise<string | null> {
   try {
     const { signal, clear } = timeoutSignal(12000);
     try {
-      const res = await fetch('https://music.youtube.com/', {
+      const res = await fetch('https://music.youtube.com/', withProxy({
         headers: { 'User-Agent': WEB_UA, 'Accept-Language': 'en-US,en;q=0.9' },
         signal,
-      });
+      }));
       const html = await res.text();
       const m = html.match(/"VISITOR_DATA":"([^"]+)"/);
       if (m) {
@@ -134,12 +144,12 @@ async function visionosFormats(
 
   const { signal, clear } = timeoutSignal(15000);
   try {
-    const res = await fetch(PLAYER_URL, {
+    const res = await fetch(PLAYER_URL, withProxy({
       method: 'POST',
       headers,
       body: JSON.stringify(body),
       signal,
-    });
+    }));
     const text = await res.text();
     try {
       return { data: JSON.parse(text) as PlayerResponse, status: res.status, error: '' };
@@ -206,7 +216,7 @@ async function probe(url: string, ua: string, totalIn: number | null): Promise<{
   try {
     const a = timeoutSignal(12000);
     try {
-      const r = await fetch(url, { headers: { 'User-Agent': ua, Range: 'bytes=0-1023' }, signal: a.signal });
+      const r = await fetch(url, withProxy({ headers: { 'User-Agent': ua, Range: 'bytes=0-1023' }, signal: a.signal }));
       const status = r.status;
       const cr = r.headers.get('content-range') ?? '';
       await r.body?.cancel().catch(() => {});
@@ -219,10 +229,10 @@ async function probe(url: string, ua: string, totalIn: number | null): Promise<{
       const start = Math.max(0, (total ?? 2 * CHUNK) - 2048);
       const b = timeoutSignal(12000);
       try {
-        const r2 = await fetch(url, {
+        const r2 = await fetch(url, withProxy({
           headers: { 'User-Agent': ua, Range: `bytes=${start}-${start + 1023}` },
           signal: b.signal,
-        });
+        }));
         const s2 = r2.status;
         await r2.body?.cancel().catch(() => {});
         if (s2 === 206) return { ok: true, code: status };
@@ -275,6 +285,7 @@ async function extractYtDlp(videoId: string): Promise<YtDlpInfo> {
     '--no-playlist',
     '--skip-download',
     '--no-warnings',
+    ...(PROXY_URL ? ['--proxy', PROXY_URL] : []),
     '-f',
     'bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best',
     `https://music.youtube.com/watch?v=${videoId}`,
@@ -524,7 +535,7 @@ export async function openStream(
     const timer = setTimeout(() => controller.abort(), 20000);
     let res: Response;
     try {
-      res = await fetch(e.url, { headers, signal: controller.signal });
+      res = await fetch(e.url, withProxy({ headers, signal: controller.signal }));
     } catch {
       clearTimeout(timer);
       if (retry) {
