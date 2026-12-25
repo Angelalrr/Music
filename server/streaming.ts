@@ -107,11 +107,20 @@ interface PlayerResponse {
   streamingData?: { adaptiveFormats?: PlayerFormat[]; formats?: PlayerFormat[] };
 }
 
-async function visionosFormats(
-  videoId: string,
-  visitorData: string | null
-): Promise<{ data: PlayerResponse | null; status: number; error: string }> {
-  const client: Record<string, unknown> = {
+interface PlayerSpec {
+  label: string;
+  clientName: string;
+  clientVersion: string;
+  ua: string;
+  client: Record<string, unknown>;
+}
+
+const VISIONOS_SPEC: PlayerSpec = {
+  label: 'VISIONOS',
+  clientName: '101',
+  clientVersion: '1.02',
+  ua: VISIONOS_UA,
+  client: {
     clientName: 'VISIONOS',
     clientVersion: '1.02',
     deviceMake: 'Apple',
@@ -121,16 +130,47 @@ async function visionosFormats(
     osVersion: '26.5.23O471',
     hl: 'en',
     gl: 'US',
-  };
+  },
+};
+
+// iOS client: sometimes gets a playable response from IPs where VISIONOS is
+// asked to "Sign in to confirm you're not a bot".
+const IOS_UA =
+  'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)';
+
+const IOS_SPEC: PlayerSpec = {
+  label: 'IOS',
+  clientName: '5',
+  clientVersion: '20.10.4',
+  ua: IOS_UA,
+  client: {
+    clientName: 'IOS',
+    clientVersion: '20.10.4',
+    deviceMake: 'Apple',
+    deviceModel: 'iPhone16,2',
+    userAgent: IOS_UA,
+    osName: 'iPhone',
+    osVersion: '18.3.2.22D82',
+    hl: 'en',
+    gl: 'US',
+  },
+};
+
+async function playerFormats(
+  videoId: string,
+  visitorData: string | null,
+  spec: PlayerSpec
+): Promise<{ data: PlayerResponse | null; status: number; error: string }> {
+  const client: Record<string, unknown> = { ...spec.client };
   if (visitorData) client.visitorData = visitorData;
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Accept: '*/*',
     Origin: 'https://www.youtube.com',
-    'User-Agent': VISIONOS_UA,
-    'X-Youtube-Client-Name': '101',
-    'X-Youtube-Client-Version': '1.02',
+    'User-Agent': spec.ua,
+    'X-Youtube-Client-Name': spec.clientName,
+    'X-Youtube-Client-Version': spec.clientVersion,
     'X-Goog-Api-Format-Version': '1',
   };
   if (visitorData) headers['X-Goog-Visitor-Id'] = visitorData;
@@ -363,61 +403,63 @@ export async function resolve(videoId: string): Promise<ResolveResult> {
 
   let reason = 'No se pudo obtener el audio directo de esta pista.';
 
-  // ---- 1) Fast path: VISIONOS player (~1 s).
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const visitorData = await getVisitor(attempt === 1);
-    const { data, status, error } = await visionosFormats(videoId, visitorData);
-    if (status !== 200 || !data) {
-      reason = visionosReason(data, status, error);
-      continue;
-    }
-    const picked = pickFormat(data);
-    if (!picked.fmt || !picked.fmt.url) {
-      reason = visionosReason(data, status, '') || picked.why;
-      const pstatus = String(data.playabilityStatus?.status ?? '');
-      if (pstatus === 'LOGIN_REQUIRED' || pstatus === 'ERROR' || pstatus === 'UNPLAYABLE') break;
-      continue;
-    }
-    const cl = Number(picked.fmt.contentLength ?? 0);
-    const total = cl > 0 ? cl : null;
-    const ok = await probe(picked.fmt.url, VISIONOS_UA, total);
-    if (ok.ok) {
-      const mime = String(picked.fmt.mimeType ?? 'audio/mp4').split(';')[0].trim() || 'audio/mp4';
-      return storeEntry(videoId, {
-        url: picked.fmt.url,
-        headers: { 'User-Agent': VISIONOS_UA },
-        mimeType: mime,
-        bitrate: picked.fmt.bitrate ?? null,
-        contentLength: total,
-        client: 'InnerTube VISIONOS',
-      });
-    }
-    reason =
-      ok.code === 0
-        ? 'La URL de audio directa no respondió a la verificación Range.'
-        : `La URL de audio directa de InnerTube no superó la verificación Range (HTTP ${ok.code}).`;
+  // ---- 1) Fast path: InnerTube player clients (VISIONOS, then iOS).
+  for (const spec of [VISIONOS_SPEC, IOS_SPEC]) {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const visitorData = await getVisitor(attempt === 1);
+      const { data, status, error } = await playerFormats(videoId, visitorData, spec);
+      if (status !== 200 || !data) {
+        reason = visionosReason(data, status, error);
+        continue;
+      }
+      const picked = pickFormat(data);
+      if (!picked.fmt || !picked.fmt.url) {
+        reason = visionosReason(data, status, '') || picked.why;
+        const pstatus = String(data.playabilityStatus?.status ?? '');
+        if (pstatus === 'LOGIN_REQUIRED' || pstatus === 'ERROR' || pstatus === 'UNPLAYABLE') break;
+        continue;
+      }
+      const cl = Number(picked.fmt.contentLength ?? 0);
+      const total = cl > 0 ? cl : null;
+      const ok = await probe(picked.fmt.url, spec.ua, total);
+      if (ok.ok) {
+        const mime = String(picked.fmt.mimeType ?? 'audio/mp4').split(';')[0].trim() || 'audio/mp4';
+        return storeEntry(videoId, {
+          url: picked.fmt.url,
+          headers: { 'User-Agent': spec.ua },
+          mimeType: mime,
+          bitrate: picked.fmt.bitrate ?? null,
+          contentLength: total,
+          client: `InnerTube ${spec.label}`,
+        });
+      }
+      reason =
+        ok.code === 0
+          ? 'La URL de audio directa no respondió a la verificación Range.'
+          : `La URL de audio directa de InnerTube no superó la verificación Range (HTTP ${ok.code}).`;
 
-    // Try another audio format from the same response before giving up.
-    const alt = (data.streamingData?.adaptiveFormats ?? []).find(
-      (f) =>
-        f.url &&
-        f.url !== picked.fmt?.url &&
-        String(f.mimeType ?? '').startsWith('audio/')
-    );
-    if (!alt || !alt.url) continue;
-    const cl2 = Number(alt.contentLength ?? 0);
-    const total2 = cl2 > 0 ? cl2 : null;
-    const ok2 = await probe(alt.url, VISIONOS_UA, total2);
-    if (ok2.ok) {
-      const mime = String(alt.mimeType ?? 'audio/mp4').split(';')[0].trim() || 'audio/mp4';
-      return storeEntry(videoId, {
-        url: alt.url,
-        headers: { 'User-Agent': VISIONOS_UA },
-        mimeType: mime,
-        bitrate: alt.bitrate ?? null,
-        contentLength: total2,
-        client: 'InnerTube VISIONOS',
-      });
+      // Try another audio format from the same response before giving up.
+      const alt = (data.streamingData?.adaptiveFormats ?? []).find(
+        (f) =>
+          f.url &&
+          f.url !== picked.fmt?.url &&
+          String(f.mimeType ?? '').startsWith('audio/')
+      );
+      if (!alt || !alt.url) continue;
+      const cl2 = Number(alt.contentLength ?? 0);
+      const total2 = cl2 > 0 ? cl2 : null;
+      const ok2 = await probe(alt.url, spec.ua, total2);
+      if (ok2.ok) {
+        const mime = String(alt.mimeType ?? 'audio/mp4').split(';')[0].trim() || 'audio/mp4';
+        return storeEntry(videoId, {
+          url: alt.url,
+          headers: { 'User-Agent': spec.ua },
+          mimeType: mime,
+          bitrate: alt.bitrate ?? null,
+          contentLength: total2,
+          client: `InnerTube ${spec.label}`,
+        });
+      }
     }
   }
 
