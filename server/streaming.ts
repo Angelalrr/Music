@@ -48,12 +48,27 @@ let visitor: { value: string | null; expires: number } = { value: null, expires:
 
 // Optional outbound HTTP proxy for YouTube/googlevideo (needed on datacenter IPs
 // that YouTube challenges with "Sign in to confirm you're not a bot").
-const PROXY_URL = (process.env.PROXY_URL || process.env.YTDLP_PROXY || '').trim();
+// PROXY_URL may list several proxies separated by commas; the resolver rotates
+// to the next one when the current proxy stops working.
+const PROXY_LIST = (process.env.PROXY_URL || process.env.YTDLP_PROXY || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+let proxyIndex = 0;
+
+function currentProxy(): string {
+  return PROXY_LIST.length ? PROXY_LIST[proxyIndex % PROXY_LIST.length] : '';
+}
+
+function rotateProxy(): void {
+  if (PROXY_LIST.length > 1) proxyIndex = (proxyIndex + 1) % PROXY_LIST.length;
+}
 
 type ProxyInit = RequestInit & { proxy?: string };
 
 function withProxy(init: ProxyInit): ProxyInit {
-  return PROXY_URL ? { ...init, proxy: PROXY_URL } : init;
+  const proxy = currentProxy();
+  return proxy ? { ...init, proxy } : init;
 }
 
 function timeoutSignal(ms: number): { signal: AbortSignal; clear: () => void } {
@@ -325,7 +340,7 @@ async function extractYtDlp(videoId: string): Promise<YtDlpInfo> {
     '--no-playlist',
     '--skip-download',
     '--no-warnings',
-    ...(PROXY_URL ? ['--proxy', PROXY_URL] : []),
+    ...(currentProxy() ? ['--proxy', currentProxy()] : []),
     '-f',
     'bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best',
     `https://music.youtube.com/watch?v=${videoId}`,
@@ -401,6 +416,23 @@ export async function resolve(videoId: string): Promise<ResolveResult> {
   const hit = cachedResolve(videoId);
   if (hit) return hit;
 
+  let result = await resolveOnce(videoId);
+  if (result.mode === 'direct') return result;
+
+  // If the current proxy failed, rotate through the other configured proxies.
+  const startIdx = proxyIndex;
+  for (let pass = 0; pass < PROXY_LIST.length - 1; pass += 1) {
+    rotateProxy();
+    if (proxyIndex === startIdx) break;
+    result = await resolveOnce(videoId);
+    if (result.mode === 'direct') return result;
+  }
+
+  failCache.set(videoId, { reason: result.reason, expires: Date.now() + FAIL_TTL_MS });
+  return result;
+}
+
+async function resolveOnce(videoId: string): Promise<ResolveResult> {
   let reason = 'No se pudo obtener el audio directo de esta pista.';
 
   // ---- 1) Fast path: InnerTube player clients (VISIONOS, then iOS).
@@ -512,7 +544,6 @@ export async function resolve(videoId: string): Promise<ResolveResult> {
 
   const reasons = directReason === reason ? [reason] : [directReason, reason];
   const fullReason = `${reasons.join(' ')} No hay reproductor de respaldo: esta pista necesita sesión o está restringida.`;
-  failCache.set(videoId, { reason: fullReason, expires: Date.now() + FAIL_TTL_MS });
   return { mode: 'unavailable', videoId, reason: fullReason };
 }
 
@@ -582,6 +613,7 @@ export async function openStream(
       clearTimeout(timer);
       if (retry) {
         invalidate(videoId);
+        rotateProxy();
         const fresh = await resolve(videoId);
         if (fresh.mode === 'direct') {
           const ne = currentEntry();
@@ -595,6 +627,7 @@ export async function openStream(
     if ((res.status === 403 || res.status === 404 || res.status === 410) && retry) {
       await res.body?.cancel().catch(() => {});
       invalidate(videoId);
+      rotateProxy();
       const fresh = await resolve(videoId);
       if (fresh.mode === 'direct') {
         const ne = currentEntry();
