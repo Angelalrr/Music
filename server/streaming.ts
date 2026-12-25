@@ -279,11 +279,24 @@ async function extractYtDlp(videoId: string): Promise<YtDlpInfo> {
     'bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best',
     `https://music.youtube.com/watch?v=${videoId}`,
   ];
-  const { stdout } = await execFileAsync(bin, args, {
-    timeout: 45000,
-    maxBuffer: 64 * 1024 * 1024,
-    windowsHide: true,
-  });
+  let stdout: string;
+  try {
+    ({ stdout } = await execFileAsync(bin, args, {
+      timeout: 45000,
+      maxBuffer: 64 * 1024 * 1024,
+      windowsHide: true,
+    }));
+  } catch (err) {
+    const e = err as { stderr?: string; message?: string };
+    const detail = String(e.stderr ?? '')
+      .split('\n')
+      .map((s) => s.trim())
+      .filter((s) => s && !s.startsWith('WARNING'))
+      .slice(-2)
+      .join(' ')
+      .replace(/^ERROR:\s*/i, '');
+    throw new Error(detail || e.message || 'yt-dlp falló');
+  }
   const parsed = JSON.parse(stdout) as YtDlpInfo;
   if (Array.isArray(parsed.entries) && parsed.entries.length > 0) {
     return parsed.entries.find(Boolean) ?? parsed;
