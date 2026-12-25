@@ -398,6 +398,7 @@ export async function resolve(videoId: string): Promise<ResolveResult> {
   }
 
   // ---- 2) Fallback: yt-dlp (slower).
+  const directReason = reason;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     let info: YtDlpInfo;
     try {
@@ -443,7 +444,8 @@ export async function resolve(videoId: string): Promise<ResolveResult> {
     reason = `La URL de audio directo tampoco superó la verificación Range con yt-dlp (HTTP ${ok.code}).`;
   }
 
-  const fullReason = `${reason} No hay reproductor de respaldo: esta pista necesita sesión o está restringida.`;
+  const reasons = directReason === reason ? [reason] : [directReason, reason];
+  const fullReason = `${reasons.join(' ')} No hay reproductor de respaldo: esta pista necesita sesión o está restringida.`;
   failCache.set(videoId, { reason: fullReason, expires: Date.now() + FAIL_TTL_MS });
   return { mode: 'unavailable', videoId, reason: fullReason };
 }
