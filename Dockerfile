@@ -18,7 +18,7 @@ RUN apt-get update \
  && curl -fsSL "$WGCF_URL" -o /usr/local/bin/wgcf \
  && chmod +x /usr/local/bin/wgcf \
  && rm -f /tmp/deno.zip /tmp/wireproxy.tar.gz \
- && yt-dlp --version && deno --version && wireproxy --version && wgcf --version
+ && yt-dlp --version && deno --version && wireproxy --version && wgcf --help >/dev/null
 
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
